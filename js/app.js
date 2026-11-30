@@ -284,8 +284,8 @@ function renderPending() {
   box.hidden = false;
   const amount = item.grams != null ? `${item.grams} g` : `${item.servings} serving${item.servings === 1 ? '' : 's'}`;
   box.innerHTML = `
-    <h3>“${esc(item.food)}” isn’t in your foods yet</h3>
-    <div class="hint">Wanted to log ${esc(amount)}. Add it once and it’s remembered.${state.pending.length > 1 ? ` (${state.pending.length - 1} more waiting)` : ''}</div>
+    <h3>New food: ${esc(item.food)}</h3>
+    <div class="hint">Wanted to log ${esc(amount)}. Add it once and it’s remembered.${state.pending.length > 1 ? ` ${state.pending.length - 1} more waiting.` : ''}</div>
     <div class="row">
       <button class="btn primary" data-act="label">Add from label</button>
       <button class="btn" data-act="usda">Look up USDA</button>
@@ -294,8 +294,8 @@ function renderPending() {
     <ul class="usda-list" id="usdaList"></ul>`;
 }
 
-// where a food came from, in words people use ('seed' is how the code says starter)
-const SOURCE_TAGS = { seed: 'Starter', usda: 'USDA', label: 'Yours' };
+// where a food came from, in words people use. Starter foods get no tag: on most rows it was just noise.
+const SOURCE_TAGS = { usda: 'USDA', label: 'Yours' };
 
 function renderFoods() {
   const q = $('#foodSearch').value.trim();
@@ -304,8 +304,8 @@ function renderFoods() {
   $('#foodList').innerHTML = foods.map(f => `
     <li data-food="${f.id}">
       <div class="what">${esc(f.name)}${SOURCE_TAGS[f.source] ? `<span class="tag">${SOURCE_TAGS[f.source]}</span>` : ''}
-        <small>${f.aliases?.length ? esc(f.aliases.join(', ')) : 'no aliases'}${f.servingG ? ` · 1 ${esc(f.servingName || 'serving')} = ${r1(f.servingG)} g` : ''}</small></div>
-      <div class="nums">${r0(f.kcal100)} kcal<span class="p">${r1(f.protein100)} g</span></div>
+        <small>${[f.servingG ? `1 ${esc(f.servingName || 'serving')} = ${r1(f.servingG)} g` : '', f.aliases?.length ? esc(f.aliases.join(', ')) : ''].filter(Boolean).join(' · ') || 'per 100 g'}</small></div>
+      <div class="nums">${r0(f.kcal100)} kcal<span class="p">${r1(f.protein100)} g protein</span></div>
     </li>`).join('') || `<p class="empty">No foods match “${esc(q)}”.</p>`;
 }
 

@@ -39,19 +39,17 @@
     <!-- TODAY -->
     <section id="view-today" class="view active">
       <div class="readout" aria-live="polite">
-        <div class="meter">
-          <div class="meter-head">
-            <span class="label">Calories</span>
-            <span class="big"><b id="kcalEaten">0</b><small> / <span id="kcalTarget">0</span></small></span>
-          </div>
+        <div class="meter kcal">
+          <span class="label">Calories</span>
+          <span class="big"><b id="kcalEaten">0</b></span>
+          <small class="of">of <span id="kcalTarget">0</span> kcal</small>
           <div class="bar"><i id="kcalBar"></i></div>
           <span class="left" id="kcalLeft"></span>
         </div>
-        <div class="meter">
-          <div class="meter-head">
-            <span class="label">Protein</span>
-            <span class="big"><b id="protEaten">0</b><small> g / <span id="protTarget">0</span> g</small></span>
-          </div>
+        <div class="meter protein">
+          <span class="label">Protein</span>
+          <span class="big"><b id="protEaten">0</b><small> g</small></span>
+          <small class="of">of <span id="protTarget">0</span> g</small>
           <div class="bar protein"><i id="protBar"></i></div>
           <span class="left" id="protLeft"></span>
         </div>
@@ -69,7 +67,7 @@
         <button id="cookBtn" class="cook" type="button">
           <span class="dot"></span><span id="cookLabel">Cooking mode</span>
         </button>
-        <button id="batchBtn" class="cook" type="button">Meal prep</button>
+        <button id="batchBtn" class="cook" type="button"><svg viewBox="0 7 24 17" aria-hidden="true"><path d="M4 11h16v3a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M2 11h20"/></svg>Meal prep</button>
       </div>
       <p id="status" class="status" aria-live="polite"></p>
 
@@ -99,7 +97,7 @@
         <span class="hint" id="mealsCookingText"></span>
       </button>
       <div class="actions">
-        <button id="mealsStartBtn" class="cook" type="button">Start a batch</button>
+        <button id="mealsStartBtn" class="cook primary" type="button">Start a batch</button>
         <button id="manualMealBtn" class="cook" type="button">Add by hand</button>
       </div>
 
@@ -122,11 +120,12 @@
       </div>
       <div class="cal-week" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
       <div class="cal-grid" id="calGrid"></div>
-      <p class="hint cal-legend">
-        <span class="cal-bar demo"><i style="width:70%"></i></span> calories vs your target
-        · <span class="cal-bar demo"><i class="over" style="width:100%"></i></span> over
-        · <span class="cal-p">✓</span> protein target hit. Tap a day to open it.
-      </p>
+      <div class="cal-legend">
+        <span class="chip"><span class="cal-bar demo"><i style="width:70%"></i></span> Calories vs target</span>
+        <span class="chip"><span class="cal-bar demo"><i class="over" style="width:100%"></i></span> Over</span>
+        <span class="chip"><span class="cal-p">✓</span> Protein hit</span>
+      </div>
+      <p class="hint">Tap a day to open it.</p>
     </section>
 
     <!-- FOODS -->
@@ -260,8 +259,8 @@
       </div>
       <fieldset class="basis">
         <legend>Numbers are</legend>
-        <label class="check"><input type="radio" name="basis" value="serving" checked> per serving</label>
-        <label class="check"><input type="radio" name="basis" value="batch"> for the whole batch</label>
+        <label class="check"><input type="radio" name="basis" value="serving" checked> Per serving</label>
+        <label class="check"><input type="radio" name="basis" value="batch"> Whole batch</label>
       </fieldset>
       <div class="grid2">
         <label>Calories <input name="kcal" type="number" inputmode="decimal" step="any" min="0"></label>
@@ -316,8 +315,8 @@
       <label>Also called <input name="aliases" placeholder="whey, protein powder"></label>
       <fieldset class="basis">
         <legend>Nutrition values are</legend>
-        <label class="check"><input type="radio" name="basis" value="serving" checked> per serving (from label)</label>
-        <label class="check"><input type="radio" name="basis" value="100g"> per 100 g</label>
+        <label class="check"><input type="radio" name="basis" value="serving" checked> Per serving</label>
+        <label class="check"><input type="radio" name="basis" value="100g"> Per 100 g</label>
       </fieldset>
       <div class="grid2">
         <label>Calories <input name="kcal" type="number" inputmode="decimal" step="any" min="0" required></label>

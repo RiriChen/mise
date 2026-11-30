@@ -48,17 +48,23 @@ a { color: var(--accent); }
 .view.active { display: block; }
 
 /* readout */
-.readout { background: #0d0e10; color: #f2f3f5; border-radius: 20px; padding: 18px 18px 14px; display: grid; gap: 16px; box-shadow: inset 0 0 0 1px #2a2d31; }
-.meter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.label { font-size: 13px; color: #9aa0a9; }
-.big { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.big b { font-size: clamp(34px, 11vw, 48px); font-weight: 600; letter-spacing: -.02em; }
-.big small { color: #9aa0a9; font-size: 15px; }
-.bar { height: 10px; background: #26292e; border-radius: 99px; overflow: hidden; margin-top: 6px; }
+/* the scale display: calories and protein side by side, so the log box sits higher on the screen */
+.readout { background: #0d0e10; color: #f2f3f5; border-radius: 22px; padding: 16px 18px 16px; display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; box-shadow: inset 0 0 0 1px #2a2d31, 0 10px 30px -18px rgb(0 0 0 / .6); }
+.meter { display: flex; flex-direction: column; min-width: 0; }
+.meter + .meter { padding-left: 18px; margin-left: 18px; border-left: 1px solid #24272b; }
+.label { font-size: 13px; color: #9aa0a9; display: flex; align-items: center; gap: 6px; }
+.label::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.meter.protein .label::before { background: #2ecc8a; }
+.big { font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; margin-top: 8px; }
+.big b { font-size: clamp(36px, 11.5vw, 52px); font-weight: 650; letter-spacing: -.03em; }
+.big small { color: #9aa0a9; font-size: 18px; font-weight: 600; margin-left: 2px; }
+.of { color: #8a9099; font-size: 13px; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar { height: 8px; background: #26292e; border-radius: 99px; overflow: hidden; margin-top: 12px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .4s ease; }
 .bar.protein i { background: #2ecc8a; }
 .bar i.over { background: #ff6b6b; }
-.left { display: block; font-size: 13px; color: #c4c8ce; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.left { display: block; font-size: 14px; font-weight: 600; color: #e4e7eb; margin-top: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* log input */
 .logbar { display: flex; gap: 8px; margin-top: 14px; }
@@ -72,33 +78,53 @@ a { color: var(--accent); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .actions .cook { flex: 1 1 0; margin: 0; padding: 0 12px; white-space: nowrap; }
 .actions .cook.on { flex-basis: 100%; }      /* listening: the cooking button takes the row */
-.cook { margin-top: 10px; width: 100%; min-height: 48px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; font-weight: 600; }
-.cook .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
-.cook.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+/* secondary actions: quieter than the log box and mic, which are the main way in */
+.cook { margin-top: 10px; width: 100%; min-height: 44px; border-radius: 99px; border: 1px solid var(--line); background: transparent; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; font-weight: 600; font-size: 15px; color: var(--ink); }
+.cook:hover { background: var(--panel); }
+.cook svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.cook .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.cook.on { background: var(--accent); color: #fff; border-color: var(--accent); min-height: 52px; font-size: 16px; }
 .cook.on .dot { background: #fff; animation: blink 1s steps(2) infinite; }
+.cook.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
 @keyframes blink { 50% { opacity: .2; } }
-.status { min-height: 24px; margin: 8px 4px 0; color: var(--muted); font-size: 14px; }
+.status { min-height: 22px; margin: 8px 6px 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
 
 /* cards */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 14px; }
-.pending { border-color: var(--accent); }
-.pending h3 { margin: 0 0 4px; font-size: 17px; }
-.pending .row { margin-top: 10px; }
+.pending { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); }
+.pending h3 { margin: 0 0 2px; font-size: 17px; }
+.pending .hint { margin: 0; }
+/* one clear next step, then the alternatives side by side (no lone wrapped "Skip") */
+.pending .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 12px; }
+.pending .row .btn { justify-content: center; }
+.pending .row .btn.primary { grid-column: 1 / -1; }
 .usda-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .usda-list button { width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
 .usda-list small { display: block; color: var(--muted); }
 
-.section-h { font-size: 15px; color: var(--muted); font-weight: 600; margin: 22px 4px 6px; }
+.section-h { font-size: 14px; color: var(--muted); font-weight: 600; margin: 22px 6px 8px; display: flex; align-items: center; }
 .entries, .foods { list-style: none; margin: 0; padding: 0; }
 .entries li, .foods li { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
-.entries .what, .foods .what { flex: 1; }
-.entries .what small, .foods .what small { display: block; color: var(--muted); font-size: 13px; }
-.nums { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 15px; }
-.nums .p { color: var(--protein); display: block; font-size: 13px; }
-.x { width: 40px; height: 40px; border: 0; background: none; color: var(--muted); font-size: 20px; border-radius: 50%; cursor: pointer; flex: none; }
+/* main lists sit in one rounded panel, like the Settings groups */
+#entries, #foodList, #readyMeals, #finishedList { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+#entries:empty, #readyMeals:empty, #finishedList:empty { display: none; }
+#entries li, #foodList li, #readyMeals li, #finishedList li { padding: 12px 8px 12px 16px; min-height: 64px; }
+#foodList li, #readyMeals li, #finishedList li { padding-right: 16px; }
+#entries li:last-child, #foodList li:last-child, #readyMeals li:last-child, #finishedList li:last-child { border-bottom: 0; }
+#foodList > .empty { margin: 0; padding: 16px; }
+.entries .what, .foods .what { flex: 1; font-weight: 500; }
+.entries .what small, .foods .what small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; margin-top: 2px; }
+#foodList .what small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nums { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 15px; font-weight: 600; }
+.nums .p { color: var(--protein); display: block; font-size: 13px; font-weight: 500; margin-top: 2px; }
+.x { width: 40px; height: 40px; border: 0; background: none; color: var(--muted); font-size: 20px; border-radius: 50%; cursor: pointer; flex: none; opacity: .7; }
+.x:hover, .x:focus-visible { opacity: 1; background: var(--bg); }
 .foods li { cursor: pointer; }
+.foods li:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
 .empty, .hint { color: var(--muted); font-size: 14px; margin: 10px 4px; }
-.tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; vertical-align: 2px; }
+/* empty states: a soft dashed box instead of a stray sentence */
+#emptyEntries, #noMeals { margin: 0; padding: 22px 18px; text-align: center; border: 1.5px dashed var(--line); border-radius: var(--radius); line-height: 1.5; }
+.tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); margin-left: 8px; vertical-align: 2px; }
 
 /* forms */
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -139,14 +165,35 @@ fieldset.basis legend { font-size: 14px; color: var(--muted); margin-bottom: 2px
 
 dialog { border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--ink); width: min(520px, calc(100vw - 24px)); padding: 18px; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
+/* on phones, dialogs open as bottom sheets: reachable with a thumb, Save always in view */
+@media (max-width: 600px) {
+  dialog { margin: auto 0 0; width: 100%; max-width: 100%; max-height: 92dvh; border-radius: 22px 22px 0 0; border-bottom: 0;
+    padding: 10px 18px 0; overflow-y: auto; overscroll-behavior: contain; }
+  dialog::before { content: ''; display: block; width: 40px; height: 5px; border-radius: 99px; background: var(--line); margin: 0 auto 10px; }
+  dialog[open] { animation: sheet-up .22s ease-out; }
+  dialog .form .row.end { position: sticky; bottom: 0; background: var(--panel); margin: 12px -18px 0; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+}
+@keyframes sheet-up { from { transform: translateY(40px); opacity: .4; } }
+/* "Per serving / Per 100 g" as a two-way switch instead of radio buttons */
+fieldset.basis { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.form fieldset.basis label.check { justify-content: center; min-height: 44px; margin: 0; border: 1px solid var(--line); background: var(--bg); font-weight: 600; cursor: pointer; }
+.form fieldset.basis label.check:first-of-type { border-radius: 12px 0 0 12px; border-right: 0; }
+.form fieldset.basis label.check:last-of-type { border-radius: 0 12px 12px 0; }
+.form fieldset.basis label.check:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #fff; }
+.form fieldset.basis label.check:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.form fieldset.basis input[type=radio] { position: absolute; opacity: 0; pointer-events: none; }
+fieldset.basis { margin-bottom: 14px; }
 
 /* bottom tabs */
 .tabs { position: fixed; inset: auto 0 0 0; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
 .tabs button { flex: 1; height: 62px; border: 0; background: none; color: var(--muted); font-weight: 600; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 2px; }
-.tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabs svg { width: 24px; height: 24px; padding: 4px 16px; box-sizing: content-box; border-radius: 99px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: background .15s; }
 .tabs span { font-size: 12px; line-height: 1; }
-.tabs button.active { color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
+/* active tab: a soft pill behind the icon */
+.tabs button.active { color: var(--accent); }
+.tabs button.active svg { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.tabs button.active span { color: var(--ink); }
 
 .toast { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); background: #0d0e10; color: #f2f3f5; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; max-width: calc(100vw - 32px); z-index: 10; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -167,9 +214,11 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .cal-head h2 { margin: 0; font-size: 18px; }
 .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .cal-week span { text-align: center; font-size: 12px; color: var(--muted); padding-bottom: 4px; }
-.cal-day { position: relative; min-height: 56px; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
-  padding: 4px 4px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; text-align: left; }
+.cal-day { position: relative; min-height: 58px; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  padding: 5px 5px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: pointer; text-align: left; }
 .cal-day.empty { background: transparent; border-color: transparent; }
+.cal-day.empty:not(:disabled):hover { background: var(--panel); }
+.cal-day.today:not(.sel) { box-shadow: inset 0 0 0 1px var(--accent); }
 .cal-day:disabled { opacity: .35; cursor: default; }
 .cal-day.today .cal-n { color: var(--accent); font-weight: 700; }
 .cal-day.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -179,7 +228,9 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .cal-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 .cal-bar i.over { background: var(--danger); }
 .cal-p { position: absolute; top: 3px; right: 5px; font-size: 13px; font-weight: 700; color: var(--protein); }
-.cal-legend { margin-top: 12px; }
+.cal-legend { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-legend + .hint { margin-top: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; }
 .cal-legend .cal-p { position: static; }
 .cal-bar.demo { display: inline-block; width: 24px; vertical-align: middle; }
 

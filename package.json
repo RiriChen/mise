@@ -1,6 +1,6 @@
 {
   "name": "mise",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Voice-first, scale-first calorie and protein logger",
   "type": "module",
   "private": true,
