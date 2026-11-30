@@ -623,6 +623,8 @@ function bindUI() {
     toast('Signed out. Showing this device’s own data.');
   });
 
+  $('#toggleKeyBtn').addEventListener('click', () => maskKey(!$('#settingsForm').usdaKey.classList.contains('masked')));
+
   $('#updateBtn').addEventListener('click', checkForUpdate);
   $('#reloadBtn').addEventListener('click', () => location.reload());
 
@@ -649,6 +651,13 @@ function bindUI() {
   });
 }
 
+// The USDA key syncs between devices, so keep it as dots on screen unless asked
+function maskKey(masked) {
+  $('#settingsForm').usdaKey.classList.toggle('masked', masked);
+  $('#toggleKeyBtn').textContent = masked ? 'Show' : 'Hide';
+  $('#toggleKeyBtn').setAttribute('aria-pressed', String(!masked));
+}
+
 function fillSettings() {
   const f = $('#settingsForm'), s = state.settings;
   f.kcal.value = s.kcal;
@@ -656,6 +665,7 @@ function fillSettings() {
   f.speak.checked = s.speak;
   f.wakeLock.checked = s.wakeLock;
   f.usdaKey.value = s.usdaKey;
+  maskKey(true);   // hidden again every time Settings opens
 }
 
 init().catch(err => { console.error(err); toast(`Startup error: ${err.message}`); });

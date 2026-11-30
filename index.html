@@ -92,7 +92,12 @@
         <label class="check"><input name="speak" type="checkbox"> Speak confirmations</label>
         <label class="check"><input name="wakeLock" type="checkbox"> Keep screen on in cooking mode</label>
         <h2>USDA lookup</h2>
-        <label>API key <input name="usdaKey" type="text" autocomplete="off" spellcheck="false" placeholder="Paste your free key"></label>
+        <label>API key
+          <span class="secret">
+            <input name="usdaKey" class="masked" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free key">
+            <button class="btn" id="toggleKeyBtn" type="button" aria-pressed="false">Show</button>
+          </span>
+        </label>
         <p class="hint">Get one free at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov/api-key-signup</a>. Stored on this device, and in your private account when you’re signed in to sync. Only used when a food isn’t in your database.</p>
         <button class="btn primary" type="submit">Save settings</button>
       </form>

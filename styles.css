@@ -103,6 +103,10 @@ a { color: var(--accent); }
 .form h2:not(:first-child) { margin-top: 20px; }
 .form label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); margin-bottom: 10px; }
 .form input:not([type=checkbox]):not([type=radio]) { height: 46px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 16px; }
+.secret { display: flex; gap: 8px; }
+.secret input { flex: 1; min-width: 0; }
+/* shown as dots without type=password, so Chrome doesn't offer to save the key as a password */
+.secret input.masked { -webkit-text-security: disc; }
 .form label.check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; min-height: 36px; }
 .form input[type=checkbox], .form input[type=radio] { width: 20px; height: 20px; accent-color: var(--accent); }
 .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
