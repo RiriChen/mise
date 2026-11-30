@@ -17,6 +17,7 @@ import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
 import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
 import { newBatch, batchTotals, finishBatch, manualMeal, batchLeft, isFinishedBatch } from './batch.js';
 import { monthGrid, monthRange, summarizeDays } from './calendar.js';
+import { targetsFor, setTargetsFrom } from './targets.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -248,7 +249,7 @@ function totals() {
 }
 
 function renderTotals() {
-  const t = totals(), s = state.settings;
+  const t = totals(), s = targetsFor(state.day, state.settings);   // the goals for the day being viewed
   $('#kcalEaten').textContent = r0(t.kcal);
   $('#kcalTarget').textContent = s.kcal;
   $('#protEaten').textContent = r0(t.protein);
@@ -751,7 +752,6 @@ async function renderCalendar() {
   const entries = await db.entriesBetween(from, to);
   if (req !== calRequest) return;
   const days = summarizeDays(entries);
-  const t = { kcal: state.settings.kcal, protein: state.settings.protein };
   const today = dayStr();
   $('#calMonth').textContent = new Date(cal.y, cal.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   $('#calNext').disabled = to >= today;   // no future months
@@ -759,6 +759,7 @@ async function renderCalendar() {
   $('#calGrid').innerHTML = monthGrid(cal.y, cal.m).flat().map(d => {
     if (!d) return '<span class="cal-pad"></span>';
     const v = days.get(d), n = Number(d.slice(8));
+    const t = targetsFor(d, state.settings);                  // each day against its own goals
     const hit = v && v.protein >= t.protein, over = v && v.kcal > t.kcal;
     const label = v
       ? `${fmtDay(d)}: ${r0(v.kcal)} calories${over ? ' (over target)' : ''}, ${r0(v.protein)} g protein${hit ? ', protein target hit' : ''}`
@@ -774,7 +775,7 @@ async function renderCalendar() {
 }
 
 function sayTotals() {
-  const t = totals(), s = state.settings;
+  const t = totals(), s = targetsFor(state.day, state.settings);
   const kl = r0(s.kcal - t.kcal), pl = r0(s.protein - t.protein);
   say(`${r0(t.kcal)} calories and ${r0(t.protein)} grams protein so far. ${kl >= 0 ? `${kl} calories left` : `${-kl} calories over`}, ${pl > 0 ? `${pl} grams protein to go` : 'protein target hit'}.`);
 }
@@ -1123,10 +1124,12 @@ function bindUI() {
   $('#settingsForm').addEventListener('change', async e => {
     if (!SETTING_FIELDS.has(e.target.name)) return;                         // theme, file import: handled elsewhere
     const f = e.currentTarget;
+    // a new goal starts today and carries forward; earlier days keep theirs (targets.js)
+    const goals = { kcal: Number(f.kcal.value) || DEFAULT_SETTINGS.kcal, protein: Number(f.protein.value) || DEFAULT_SETTINGS.protein };
+    const today = targetsFor(dayStr(), state.settings);
+    if (goals.kcal !== today.kcal || goals.protein !== today.protein) state.settings = setTargetsFrom(state.settings, dayStr(), goals);
     state.settings = {
       ...state.settings,
-      kcal: Number(f.kcal.value) || DEFAULT_SETTINGS.kcal,
-      protein: Number(f.protein.value) || DEFAULT_SETTINGS.protein,
       speak: f.speak.checked,
       wakeLock: f.wakeLock.checked,
       usdaKey: f.usdaKey.value.trim(),
@@ -1192,8 +1195,9 @@ function maskKey(masked) {
 
 function fillSettings() {
   const f = $('#settingsForm'), s = state.settings;
-  f.kcal.value = s.kcal;
-  f.protein.value = s.protein;
+  const goals = targetsFor(dayStr(), s);   // today's goals; changing them starts from today
+  f.kcal.value = goals.kcal;
+  f.protein.value = goals.protein;
   f.speak.checked = s.speak;
   f.wakeLock.checked = s.wakeLock;
   f.usdaKey.value = s.usdaKey;

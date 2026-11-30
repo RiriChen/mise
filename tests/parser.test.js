@@ -295,3 +295,26 @@ test('calendar month grid and day totals', async () => {
   ]);
   assert.deepEqual(days.get('2026-11-29'), { kcal: 2300, protein: 170, count: 2 });
 });
+
+test('daily goals that change over time', async () => {
+  const { targetsFor, setTargetsFrom } = await import('../js/targets.js');
+  let s = { kcal: 2500, protein: 150 };                                   // no history yet: one goal for all days
+  assert.deepEqual(targetsFor('2026-11-01', s), { kcal: 2500, protein: 150 });
+
+  s = setTargetsFrom(s, '2026-11-30', { kcal: 2200, protein: 170 });      // cut starts today
+  assert.deepEqual(targetsFor('2026-11-29', s), { kcal: 2500, protein: 150 });   // yesterday keeps its goals
+  assert.deepEqual(targetsFor('2026-11-30', s), { kcal: 2200, protein: 170 });
+  assert.deepEqual(targetsFor('2026-12-05', s), { kcal: 2200, protein: 170 });   // carries forward
+  assert.equal(s.kcal, 2200);
+
+  s = setTargetsFrom(s, '2026-11-30', { kcal: 2300, protein: 170 });      // changed again the same day: replaces
+  assert.equal(s.targetHistory.length, 2);
+  assert.equal(targetsFor('2026-11-30', s).kcal, 2300);
+
+  s = setTargetsFrom(s, '2026-12-02', { kcal: 2800, protein: 180 });      // a training day
+  s = setTargetsFrom(s, '2026-12-03', { kcal: 2300, protein: 170 });      // back to normal
+  assert.deepEqual(['2026-12-01', '2026-12-02', '2026-12-03'].map(d => targetsFor(d, s).kcal), [2300, 2800, 2300]);
+
+  const same = setTargetsFrom(s, '2026-12-04', { kcal: 2300, protein: 170 });   // no real change: nothing added
+  assert.equal(same.targetHistory.length, s.targetHistory.length);
+});
