@@ -76,13 +76,31 @@
       <p id="emptyEntries" class="empty">Nothing logged yet. Try typing <em>200 g chicken breast</em> or tap the mic.</p>
     </section>
 
+    <!-- MEALS: meal-prep batches -->
+    <section id="view-meals" class="view">
+      <button id="mealsCooking" class="card batch link" type="button" hidden>
+        <h3>Cooking now</h3>
+        <span class="hint" id="mealsCookingText"></span>
+      </button>
+      <button id="mealsStartBtn" class="cook" type="button">Start a meal-prep batch</button>
+
+      <h2 class="section-h">Ready to eat</h2>
+      <ul id="readyMeals" class="foods"></ul>
+      <p id="noMeals" class="empty">No meals ready. Start a batch, log the ingredients, then say <em>done, makes 3 servings</em>.</p>
+
+      <details id="finishedMeals" class="more finished" hidden>
+        <summary>Finished (<span id="finishedCount">0</span>)</summary>
+        <ul id="finishedList" class="foods"></ul>
+      </details>
+    </section>
+
     <!-- FOODS -->
     <section id="view-foods" class="view">
       <div class="row">
         <input id="foodSearch" type="search" placeholder="Search your foods" aria-label="Search foods">
         <button class="btn primary" id="addFoodBtn" type="button">Add food</button>
       </div>
-      <p class="hint">Your database. Logging matches these names and aliases first, so no API calls are needed. Values are per 100 g.</p>
+      <p class="hint">Your ingredients and packaged foods. Logging matches these names and aliases first, so no API calls are needed. Values are per 100 g. Meal-prep batches are in Meals.</p>
       <ul id="foodList" class="foods"></ul>
     </section>
 
@@ -190,6 +208,7 @@
 
   <nav class="tabs" aria-label="Sections">
     <button data-view="today" class="active" type="button">Today</button>
+    <button data-view="meals" type="button">Meals</button>
     <button data-view="foods" type="button">Foods</button>
     <button data-view="settings" type="button">Settings</button>
   </nav>
@@ -222,6 +241,7 @@
       <p class="hint" id="foodPreview"></p>
       <div class="row end">
         <button class="btn danger" id="deleteFoodBtn" type="button" hidden>Delete</button>
+        <button class="btn" id="finishMealBtn" type="button" hidden>Mark finished</button>
         <span class="grow"></span>
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
         <button class="btn primary" value="save">Save</button>

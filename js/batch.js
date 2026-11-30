@@ -69,3 +69,29 @@ export function finishBatch(batch, { servings = null, cookedG = null }, dateLabe
 }
 
 function titleCase(s) { return s.replace(/\b\w/g, c => c.toUpperCase()); }
+
+// ---------- leftovers ----------
+// food.batch.eatenG counts the grams logged from a finished batch (the app adjusts it when
+// portions are logged, deleted, undone or changed). food.batch.finishedAt is set when you
+// mark it finished by hand, e.g. you threw the rest away.
+
+/** Grams the batch's per-100 g values refer to: the cooked weight, or the raw total when not weighed. */
+export const batchBasisG = food => food.batch?.cookedG || food.batch?.rawG || 0;
+
+/** How much of a batch is left. All eaten (within 5%, since portions never add up exactly) counts as finished. */
+export function batchLeft(food) {
+  const b = food?.batch;
+  if (!b) return null;
+  const basisG = batchBasisG(food), eatenG = b.eatenG || 0;
+  const leftG = Math.max(0, basisG - eatenG);
+  return {
+    basisG,
+    eatenG,
+    leftG,
+    leftServings: food.servingG ? leftG / food.servingG : null,
+    finished: !!b.finishedAt || leftG <= basisG * 0.05,
+    byHand: !!b.finishedAt,
+  };
+}
+
+export const isFinishedBatch = food => !!food?.batch && batchLeft(food).finished;

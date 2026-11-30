@@ -107,6 +107,9 @@ a { color: var(--accent); }
 .batch h3 { margin: 0 0 4px; font-size: 17px; }
 .batch .hint { margin: 4px 0; }
 .batch .row { margin-top: 10px; }
+button.card.link { display: block; width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+button.card.link .hint { margin: 0; display: block; }
+details.finished { margin-top: 18px; }
 .move-list { list-style: none; padding: 0; margin: 0 0 10px; max-height: 50vh; overflow: auto; }
 .move-list small { color: var(--muted); }
 details.more { margin: 4px 0 10px; }

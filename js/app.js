@@ -15,7 +15,7 @@ import { searchUSDA } from './usda.js';
 import { Voice, speak, voiceSupported } from './voice.js';
 import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
 import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
-import { newBatch, batchTotals, finishBatch } from './batch.js';
+import { newBatch, batchTotals, finishBatch, batchLeft, isFinishedBatch } from './batch.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -204,6 +204,7 @@ function render() {
   renderEntries();
   renderPending();
   renderBatch();
+  renderMeals();
   renderFoods();
 }
 
@@ -269,7 +270,8 @@ function renderPending() {
 
 function renderFoods() {
   const q = $('#foodSearch').value.trim();
-  const foods = q ? rankFoods(q, state.foods).map(r => r.food) : [...state.foods].sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || a.name.localeCompare(b.name));
+  const ingredients = state.foods.filter(f => !f.batch);           // batches live in the Meals tab
+  const foods = q ? rankFoods(q, ingredients).map(r => r.food) : [...ingredients].sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || a.name.localeCompare(b.name));
   $('#foodList').innerHTML = foods.map(f => `
     <li data-food="${f.id}">
       <div class="what">${esc(f.name)}<span class="tag">${esc(f.source)}</span>
@@ -310,7 +312,15 @@ const isBatchId = id => typeof id === 'string' && id.startsWith(BATCH_ID);
 async function logItems(items, { fromVoice }) {
   const batch = [], said = [], missing = [], intoBatch = [];
   for (const item of items) {
-    const food = item.foodObj ?? matchFood(item.food, state.foods);
+    // match against everything first: if the best match is a finished meal, say so rather
+    // than falling through to a similar ingredient ("chicken rice bowls" → chicken breast)
+    const best = item.foodObj ?? matchFood(item.food, state.foods);
+    if (best && isFinishedBatch(best)) {
+      say(`${spokenName(best.name)} is all eaten. To log more, open it in Meals and mark it not finished.`);
+      toast(`${best.name} is finished (Meals tab)`);
+      continue;
+    }
+    const food = best;
     if (!food) { missing.push(item); continue; }
     if (food.batch && !food.batch.cookedG && item.grams != null) {
       // without the cooked weight, its per-100 g values are for raw ingredients: only servings work
@@ -335,7 +345,11 @@ async function logItems(items, { fromVoice }) {
       batch.push(entry.id);
       said.push({ ...entry, food });
     }
-    await db.putFood({ ...food, useCount: (food.useCount || 0) + 1, lastUsed: Date.now() });
+    // update the in-memory food too, so a second item for it in the same phrase counts on top
+    food.useCount = (food.useCount || 0) + 1;
+    food.lastUsed = Date.now();
+    if (food.batch && !state.batch) food.batch = { ...food.batch, eatenG: r1((food.batch.eatenG || 0) + grams) };
+    await db.putFood({ ...food });
   }
   if (batch.length) state.undo.push(batch);
   if (missing.length) state.pending.push(...missing);
@@ -354,7 +368,11 @@ async function logItems(items, { fromVoice }) {
     const amount = e.food.batch && e.servings != null
       ? `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'} ${spokenName(e.name)}`
       : `${r0(e.grams)} grams ${spokenName(e.name)}`;
-    say(`${amount}. ${r0(e.kcal)} calories, ${r0(e.protein)} protein.`);
+    const left = e.food.batch && batchLeft(e.food);
+    const leftText = !left ? ''
+      : left.finished ? ` That's the last of ${spokenName(e.name)}.`
+      : left.leftServings != null ? ` ${r1(left.leftServings)} serving${r1(left.leftServings) === 1 ? '' : 's'} left.` : '';
+    say(`${amount}. ${r0(e.kcal)} calories, ${r0(e.protein)} protein.${leftText}`);
   } else if (said.length > 1) {
     const k = said.reduce((s, e) => s + e.kcal, 0), p = said.reduce((s, e) => s + e.protein, 0);
     say(`Logged ${said.length} items. ${r0(k)} calories, ${r0(p)} protein.`);
@@ -388,8 +406,10 @@ async function undoLast() {
   const ids = state.undo.pop() ?? (lastLoggedId() != null ? [lastLoggedId()] : null);
   if (!ids) return say('Nothing to undo.');
   for (const id of ids) {
-    if (isBatchId(id)) removeBatchItem(id.slice(BATCH_ID.length));
-    else await db.deleteEntry(id);
+    if (isBatchId(id)) { removeBatchItem(id.slice(BATCH_ID.length)); continue; }
+    const entry = state.entries.find(x => x.id === id) ?? (await db.getEntry(id));
+    await db.deleteEntry(id);
+    if (entry) await adjustEaten(entry.foodId, -entry.grams);
   }
   if (ids.some(isBatchId)) await saveBatch();
   await refresh();
@@ -423,6 +443,7 @@ async function amendLast(amend) {
     await saveBatch();
   } else {
     await db.putEntry(updated);
+    await adjustEaten(food.id, updated.grams - entry.grams);
   }
   await refresh();
   say(`Changed to ${r0(grams)} grams. ${r0(updated.kcal)} calories, ${r0(updated.protein)} protein.`);
@@ -553,11 +574,58 @@ async function moveEntriesToBatch(keys) {
     const { id, ...rest } = e;
     state.batch.items.push({ ...rest, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` });
     await db.deleteEntry(id);
+    await adjustEaten(e.foodId, -e.grams);
   }
   state.undo = [];
   await saveBatch();
   await refresh();
   toast(`Moved ${moving.length} item${moving.length === 1 ? '' : 's'} into ${state.batch.name}`);
+}
+
+// A portion of a batch was logged (+) or removed (-): keep its leftovers count right
+async function adjustEaten(foodId, deltaG) {
+  const food = state.foods.find(f => String(f.id) === String(foodId));
+  if (!food?.batch || !deltaG) return;
+  food.batch = { ...food.batch, eatenG: Math.max(0, r1((food.batch.eatenG || 0) + deltaG)) };
+  await db.putFood({ ...food });
+}
+
+function leftLabel(food) {
+  const l = batchLeft(food);
+  if (l.byHand) return 'marked finished';
+  if (l.finished) return 'all eaten';
+  if (l.leftServings != null && food.batch.servings) {
+    return `${r1(l.leftServings)} of ${food.batch.servings} serving${food.batch.servings === 1 ? '' : 's'} left`;
+  }
+  return `${r0(l.leftG)} of ${r0(l.basisG)} g left`;
+}
+
+function mealRow(f) {
+  const per = f.servingG
+    ? `${r0((f.kcal100 * f.servingG) / 100)} kcal<span class="p">${r1((f.protein100 * f.servingG) / 100)} g / serving</span>`
+    : `${r0(f.kcal100)} kcal<span class="p">${r1(f.protein100)} g / 100 g</span>`;
+  return `
+    <li data-food="${esc(String(f.id))}">
+      <div class="what">${esc(f.name)}<small>${esc(leftLabel(f))}${f.batch.cookedG ? '' : ' · log in servings'}</small></div>
+      <div class="nums">${per}</div>
+    </li>`;
+}
+
+function renderMeals() {
+  const meals = state.foods.filter(f => f.batch)
+    .sort((a, b) => b.batch.day.localeCompare(a.batch.day) || String(b.name).localeCompare(String(a.name)));
+  const ready = meals.filter(f => !isFinishedBatch(f)), done = meals.filter(isFinishedBatch);
+  $('#mealsCooking').hidden = !state.batch;
+  if (state.batch) {
+    const t = batchTotals(state.batch.items);
+    $('#mealsCookingText').textContent = `${state.batch.name}: ${state.batch.items.length} ingredient${state.batch.items.length === 1 ? '' : 's'} · ${r0(t.kcal)} kcal so far`;
+  }
+  $('#mealsStartBtn').hidden = !!state.batch;
+  $('#readyMeals').innerHTML = ready.map(mealRow).join('');
+  $('#noMeals').hidden = ready.length > 0;
+  $('#finishedMeals').hidden = !done.length;
+  $('#finishedCount').textContent = done.length;
+  $('#finishedList').innerHTML = done.map(mealRow).join('');
 }
 
 function sayTotals() {
@@ -613,6 +681,7 @@ function openFoodDialog(food = null, { prefillName = '', fromPending = false } =
   f.reset();
   $('#moreNutrition').open = false;
   $('#foodBatchInfo').hidden = true;
+  $('#finishMealBtn').hidden = true;
   $('#foodDlgTitle').textContent = food ? 'Edit food' : 'Add food';
   $('#deleteFoodBtn').hidden = !food;
   if (food) {
@@ -630,7 +699,10 @@ function openFoodDialog(food = null, { prefillName = '', fromPending = false } =
     if (b) {
       $('#foodBatchInfo').textContent = `Meal-prep batch from ${shortDate(b.day)}: ${b.ingredients.map(i => `${r0(i.grams)} g ${i.name}`).join(', ')}. `
         + (b.cookedG ? `${r0(b.cookedG)} g cooked` : `${r0(b.rawG)} g raw (not weighed after cooking, so log it in servings)`)
-        + (b.servings ? `, ${b.servings} servings.` : '.');
+        + (b.servings ? `, ${b.servings} servings.` : '.') + ` Now: ${leftLabel(food)}.`;
+      const l = batchLeft(food);
+      $('#finishMealBtn').hidden = l.finished && !l.byHand;     // all eaten: delete a portion to reopen it
+      $('#finishMealBtn').textContent = l.byHand ? 'Not finished' : 'Mark finished';
     }
   } else {
     f.elements.name.value = prefillName ? titleCase(prefillName) : '';
@@ -812,6 +884,7 @@ function bindUI() {
     const entry = key && state.entries.find(x => String(x.id) === key);
     if (!entry) return;
     await db.deleteEntry(entry.id);
+    await adjustEaten(entry.foodId, -entry.grams);
     state.undo = state.undo.map(b => b.filter(x => x !== entry.id)).filter(b => b.length);
     await refresh();
   });
@@ -847,6 +920,26 @@ function bindUI() {
     e.preventDefault();
     if (await saveFoodDialog()) $('#foodDlg').close();
   });
+  // meals tab
+  $('#mealsStartBtn').addEventListener('click', () => openBatchDialog('start'));
+  $('#mealsCooking').addEventListener('click', () => document.querySelector('.tabs [data-view="today"]').click());
+  for (const list of ['#readyMeals', '#finishedList']) {
+    $(list).addEventListener('click', e => {
+      const key = e.target.closest('[data-food]')?.dataset.food;
+      const food = key && state.foods.find(f => String(f.id) === key);
+      if (food) openFoodDialog(food);
+    });
+  }
+  $('#finishMealBtn').addEventListener('click', async () => {
+    if (!editingFood?.batch) return;
+    const byHand = !!editingFood.batch.finishedAt;
+    const { finishedAt, ...rest } = editingFood.batch;
+    await db.putFood({ ...editingFood, batch: byHand ? rest : { ...rest, finishedAt: Date.now() } });
+    $('#foodDlg').close();
+    toast(byHand ? `${editingFood.name} is back in Ready to eat` : `${editingFood.name} moved to Finished`);
+    await refresh();
+  });
+
   $('#deleteFoodBtn').addEventListener('click', async () => {
     if (!editingFood) return;
     await db.deleteFood(editingFood.id);

@@ -241,3 +241,19 @@ test('finishing a batch makes a food you can eat from for days', async () => {
   assert.deepEqual(finishBatch(b, {}, 'Nov 30'), { error: 'amount' });
   assert.deepEqual(finishBatch(newBatch('x', 'd'), { servings: 2 }, 'd'), { error: 'empty' });
 });
+
+test('batch leftovers', async () => {
+  const { batchLeft, isFinishedBatch } = await import('../js/batch.js');
+  const weighed = { servingG: 483.3, batch: { cookedG: 1450, rawG: 1030, eatenG: 0 } };
+  assert.equal(batchLeft(weighed).leftServings, 1450 / 483.3);
+  weighed.batch.eatenG = 480 + 485;                                     // two uneven containers
+  assert.equal(Math.round(batchLeft(weighed).leftG), 485);
+  assert.equal(isFinishedBatch(weighed), false);
+  weighed.batch.eatenG += 470;                                          // 15 g left in the pot: close enough
+  assert.equal(isFinishedBatch(weighed), true);
+
+  const unweighed = { servingG: 250, batch: { cookedG: null, rawG: 500, eatenG: 250 } };   // per raw weight
+  assert.equal(batchLeft(unweighed).leftServings, 1);
+  assert.equal(isFinishedBatch({ ...unweighed, batch: { ...unweighed.batch, finishedAt: 1 } }), true);  // marked by hand
+  assert.equal(isFinishedBatch({ name: 'Egg' }), false);                // not a batch
+});
