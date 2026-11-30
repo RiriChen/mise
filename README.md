@@ -55,9 +55,10 @@ The USDA key is saved on your phone only. Never commit it to the repo.
 
 ## Talking to it
 
-- `200 grams chicken breast` · `chicken 182 g` · `4 oz salmon` · `1.5 kg potatoes`
+- `200 grams chicken breast` · `chicken 182 g` · `4 oz salmon` · `1.5 kg potatoes` · `500 mg creatine`
+- `half a pound of beef` · `3/4 lb beef` · `1 lb 4 oz ground beef` · `a pound and a half of chicken` · `2 kg 300 g potatoes`
 - `2 eggs and 30 grams of oats` uses each food's saved serving size for counts
-- `change that to 180` fixes the last item · `undo` · `what's my total` · `done cooking`
+- `change that to 180` fixes the last item (after `2 eggs`, `change that to 3` means 3 eggs) · `change that to half a pound` · `undo` · `what's my total` · `done cooking`
 - **Cooking mode** keeps listening and keeps the screen on. It only logs phrases that contain a number, so normal talk is ignored. While it speaks a confirmation, the mic is paused so it doesn't hear itself.
 
 The starter foods are approximate USDA values per 100 g. Edit them in **Foods** to match what you buy. For packaged foods, add them from the label: enter the serving size in grams and the calories and protein per serving, and the app converts to per-100 g.

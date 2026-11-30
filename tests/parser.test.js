@@ -52,8 +52,12 @@ test('commands', () => {
   assert.deepEqual(one('scratch that'), { type: 'undo' });
   assert.deepEqual(one("what's my total"), { type: 'total' });
   assert.deepEqual(one('how much protein is left'), { type: 'total' });
-  assert.deepEqual(one('change that to 180'), { type: 'amend', qty: 180, unit: null });
-  assert.deepEqual(one('make it 2 hundred grams'.replace('2 hundred', 'two hundred')), { type: 'amend', qty: 200, unit: 'g' });
+  assert.deepEqual(one('change that to 180'), { type: 'amend', qty: 180 });
+  assert.deepEqual(one('make it two hundred grams'), { type: 'amend', grams: 200 });
+  assert.deepEqual(one('change it to 1 lb'), { type: 'amend', grams: 453.6 });
+  assert.deepEqual(one('change that to half a pound'), { type: 'amend', grams: 226.8 });
+  assert.deepEqual(one('change that to 1 lb 4 oz'), { type: 'amend', grams: 567 });
+  assert.deepEqual(one('change that to 3 servings'), { type: 'amend', servings: 3 });
   assert.deepEqual(one('done cooking'), { type: 'stop' });
 });
 
@@ -75,4 +79,42 @@ test('matches against the seed database', () => {
   assert.equal(name('olive oil'), 'Olive oil');
   assert.equal(name('whey protein'), null);                // unknown → triggers label/USDA flow
   assert.equal(name('turkey bacon'), null);
+});
+
+test('fractions', () => {
+  assert.equal(normalize('3/4 lb beef'), '0.75 lb beef');
+  assert.equal(normalize('1 1/2 lb salmon'), '1.5 lb salmon');
+  assert.equal(normalize('½ lb beef'), '0.5 lb beef');
+  assert.equal(normalize('1½ kg potatoes'), '1.5 kg potatoes');
+  assert.equal(wordsToNumbers('a quarter pound'), '0.25 pound');
+  assert.equal(wordsToNumbers('a quarter of a pound'), '0.25 pound');
+  assert.equal(wordsToNumbers('three quarters of a pound'), '0.75 pound');
+  assert.equal(wordsToNumbers('one and a quarter pounds'), '1.25 pounds');
+});
+
+test('weights in every common unit', () => {
+  const g = t => one(t).grams;
+  assert.equal(g('1.2 kilos potatoes'), 1200);
+  assert.equal(g('half a kilo of rice'), 500);
+  assert.equal(g('1lb chicken'), 453.6);
+  assert.equal(g('half a pound of beef'), 226.8);
+  assert.equal(g('quarter pound beef'), 113.4);
+  assert.equal(g('3/4 lb beef'), 340.2);
+  assert.equal(g('six ounces of chicken'), 170.1);
+  assert.equal(g('salmon 6 oz'), 170.1);
+  assert.equal(g('one and a half pounds chicken'), 680.4);
+  assert.equal(g('500 mg creatine'), 0.5);
+  assert.equal(g('350 milligrams salt'), 0.4);
+});
+
+test('weights said in two parts', () => {
+  assert.deepEqual(one('1 lb 4 oz ground beef'), { type: 'item', food: 'ground beef', grams: 567 });
+  assert.deepEqual(one('one pound four ounces of chicken'), { type: 'item', food: 'chicken', grams: 567 });
+  assert.deepEqual(one('1 pound and 4 ounces chicken'), { type: 'item', food: 'chicken', grams: 567 });
+  assert.deepEqual(one('2 kg 300 g potatoes'), { type: 'item', food: 'potatoes', grams: 2300 });
+  assert.deepEqual(one('a pound and a half of chicken'), { type: 'item', food: 'chicken', grams: 680.4 });
+  assert.deepEqual(one('a kilo and a half potatoes'), { type: 'item', food: 'potatoes', grams: 1500 });
+  assert.deepEqual(parse('1 lb 4 oz beef and 2 eggs').map(x => x.grams ?? x.servings), [567, 2]);
+  // two separate foods are not merged
+  assert.deepEqual(parse('200 g chicken and 4 oz salmon').map(x => x.grams), [200, 113.4]);
 });

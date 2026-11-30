@@ -1,6 +1,6 @@
 // sw.js — service worker: caches the app so it opens instantly and works offline.
 // Bump VERSION whenever you change files, so phones pick up the new code.
-const VERSION = 'mise-v1';
+const VERSION = 'mise-v2';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/parser.js', 'js/match.js', 'js/usda.js', 'js/voice.js', 'js/foods-seed.js',

@@ -170,7 +170,7 @@ async function logItems(items, { fromVoice }) {
       toast(`Say grams for ${food.name}, or set its serving size in Foods`);
       continue;
     }
-    const entry = makeEntry(food, grams);
+    const entry = makeEntry(food, grams, item.grams == null ? item.servings : null);
     entry.id = await db.putEntry(entry);
     batch.push(entry.id);
     await db.putFood({ ...food, useCount: (food.useCount || 0) + 1, lastUsed: Date.now() });
@@ -191,8 +191,10 @@ async function logItems(items, { fromVoice }) {
   if (said.length) toast(`Logged ${said.map(e => e.name).join(', ')}`);
 }
 
-function makeEntry(food, grams) {
+// servings: set when the amount was said as a count ("2 eggs"), so a bare amend means more eggs, not grams
+function makeEntry(food, grams, servings = null) {
   return {
+    ...(servings != null && { servings }),
     ts: Date.now(),
     day: state.day,
     foodId: food.id,
@@ -217,15 +219,24 @@ async function undoLast() {
   toast('Removed last entry');
 }
 
-async function amendLast({ qty, unit }) {
+async function amendLast(amend) {
   const lastId = state.undo.at(-1)?.at(-1) ?? state.entries[0]?.id;
   const entry = lastId && (await db.getEntry(lastId));
   if (!entry) return say('Nothing to change.');
   const food = state.foods.find(f => f.id === entry.foodId);
   if (!food) return say('That food was deleted.');
-  const grams = unit === 'serving' ? (food.servingG ? qty * food.servingG : null) : qty;
-  if (grams == null) return say(`${food.name} has no serving size.`);
-  const updated = { ...makeEntry(food, grams), id: entry.id, ts: entry.ts, day: entry.day };
+  // a bare number ("change that to 3") keeps the entry's unit: 3 eggs if it was eggs, else grams.
+  // A big bare number on a count entry ("change that to 150") still means grams.
+  let { grams, servings } = amend;
+  if (amend.qty != null) {
+    if (entry.servings != null && amend.qty < 20) servings = amend.qty;
+    else grams = amend.qty;
+  }
+  if (servings != null) {
+    if (!food.servingG) return say(`${spokenName(food.name)} has no serving size.`);
+    grams = servings * food.servingG;
+  }
+  const updated = { ...makeEntry(food, grams, servings), id: entry.id, ts: entry.ts, day: entry.day };
   await db.putEntry(updated);
   await refresh();
   say(`Changed to ${r0(grams)} grams. ${r0(updated.kcal)} calories, ${r0(updated.protein)} protein.`);

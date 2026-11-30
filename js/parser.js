@@ -10,7 +10,8 @@
 //   { type: 'item',  food: 'chicken breast', grams: 200 }            mass given
 //   { type: 'item',  food: 'egg', servings: 2 }                       count / serving given
 //   { type: 'undo' } | { type: 'total' } | { type: 'stop' }
-//   { type: 'amend', qty: 180, unit: 'g' | 'serving' | null }
+//   { type: 'amend', grams: 227 } | { type: 'amend', servings: 3 }   "change that to half a pound" / "3 servings"
+//   { type: 'amend', qty: 180 }                                       no unit: the app reuses the entry's unit
 
 const SMALL = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
@@ -21,6 +22,7 @@ const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy:
 
 // grams per unit
 export const MASS_UNITS = {
+  mg: 0.001, milligram: 0.001, milligrams: 0.001,
   g: 1, gs: 1, gm: 1, gms: 1, gram: 1, grams: 1, gramme: 1, grammes: 1,
   kg: 1000, kgs: 1000, kilo: 1000, kilos: 1000, kilogram: 1000, kilograms: 1000,
   oz: 28.3495, ounce: 28.3495, ounces: 28.3495,
@@ -40,10 +42,16 @@ const FILLER = new Set([
   'please', 'um', 'uh', 'umm', 'like', 'just', 'the', 'okay', 'ok', 'hey', 'so',
 ]);
 
-/** Lowercase, strip punctuation, split "200g" → "200 g". */
+const UNICODE_FRAC = { '½': ' 1/2', '¼': ' 1/4', '¾': ' 3/4', '⅓': ' 1/3', '⅔': ' 2/3', '⅛': ' 1/8' };
+const fmt = x => String(Math.round(x * 1000) / 1000);
+
+/** Lowercase, strip punctuation, fractions to decimals, split "200g" → "200 g". */
 export function normalize(text) {
   return String(text)
     .toLowerCase()
+    .replace(/[½¼¾⅓⅔⅛]/g, c => UNICODE_FRAC[c])
+    .replace(/(\d+)\s+(\d+)\/(\d+)/g, (_, w, n, d) => fmt(+w + n / d))  // 1 1/2 → 1.5
+    .replace(/(\d+)\/(\d+)/g, (_, n, d) => fmt(n / d))                    // 3/4 → 0.75
     .replace(/[’']/g, '')              // what's → whats
     .replace(/[^a-z0-9.\s,]/g, ' ')    // keep letters, digits, dot, comma
     .replace(/(\d)([a-z])/g, '$1 $2')  // 200g → 200 g
@@ -51,15 +59,19 @@ export function normalize(text) {
     .trim();
 }
 
+// fraction words: "half a pound", "a quarter of a pound", "three quarters", "a third"
+const DENOM = { half: 2, halves: 2, third: 3, thirds: 3, quarter: 4, quarters: 4 };
+
 /** "one hundred and fifty grams" → "150 grams", "two and a half scoops" → "2.5 scoops". */
 export function wordsToNumbers(text) {
   const t = text.split(' ').filter(Boolean);
   const out = [];
+  const skipOfA = j => { if (t[j] === 'of') j++; if (t[j] === 'a' || t[j] === 'an') j++; return j; };
   for (let i = 0; i < t.length; ) {
     const w = t[i];
-    // half / half a / a half
-    if (w === 'half') { out.push('0.5'); i += (t[i + 1] === 'a' || t[i + 1] === 'an') ? 2 : 1; continue; }
-    if ((w === 'a' || w === 'an') && t[i + 1] === 'half') { out.push('0.5'); i += 2; continue; }
+    // half / half a / a half / a quarter of a
+    if (w in DENOM) { out.push(fmt(1 / DENOM[w])); i = skipOfA(i + 1); continue; }
+    if ((w === 'a' || w === 'an') && t[i + 1] in DENOM) { out.push(fmt(1 / DENOM[t[i + 1]])); i = skipOfA(i + 2); continue; }
 
     const aScale = (w === 'a' || w === 'an') && (t[i + 1] === 'hundred' || t[i + 1] === 'thousand');
     if (!(w in SMALL || w in TENS || aScale)) {
@@ -86,11 +98,29 @@ export function wordsToNumbers(text) {
       } else break;
       j++;
     }
-    out.push(String(total + cur));
+    const n = total + cur;
+    if (t[j] in DENOM) { out.push(fmt(n / DENOM[t[j]])); i = skipOfA(j + 1); continue; }  // "three quarters"
+    out.push(String(n));
     i = j;
   }
-  // "2 and 0.5" (from "two and a half") → "2.5"
-  return out.join(' ').replace(/(\d+(?:\.\d+)?) and 0\.5\b/g, (_, n) => String(Number(n) + 0.5));
+  // "2 and 0.5" (from "two and a half") → "2.5", "1 and 0.25" → "1.25"
+  return out.join(' ').replace(/(\d+(?:\.\d+)?) and (0\.\d+)\b/g, (_, n, f) => fmt(Number(n) + Number(f)));
+}
+
+const UNIT_RE = () => Object.keys(MASS_UNITS).sort((a, b) => b.length - a.length).join('|');
+const N = '(\\d+(?:\\.\\d+)?)';
+
+/**
+ * Join weights spoken in two parts into one amount, before the phrase is split on "and":
+ *   "1 pound and 0.5 chicken" (from "a pound and a half") → "1.5 pound chicken"
+ *   "1 lb 4 oz beef" / "1 pound and 4 ounces" / "2 kg 300 g"  → "567 g beef" / ... / "2300 g"
+ */
+export function combineMass(text) {
+  const u = UNIT_RE();
+  return text
+    .replace(new RegExp(`\\b${N} (${u}) and (0\\.\\d+)\\b`, 'g'), (_, n, unit, f) => `${fmt(Number(n) + Number(f))} ${unit}`)
+    .replace(new RegExp(`\\b${N} (${u}) (?:and )?${N} (${u})\\b`, 'g'), (m, n1, u1, n2, u2) =>
+      MASS_UNITS[u1] > MASS_UNITS[u2] ? `${fmt(n1 * MASS_UNITS[u1] + n2 * MASS_UNITS[u2])} g` : m);
 }
 
 function stripFiller(s) {
@@ -146,14 +176,19 @@ export function parseItem(seg, { strict = false } = {}) {
 
 /** Main entry point. Returns an array of intents (possibly empty). */
 export function parse(text, { strict = false } = {}) {
-  let s = wordsToNumbers(normalize(text)).replace(/,/g, ' , ').replace(/\s+/g, ' ').trim();
+  let s = combineMass(wordsToNumbers(normalize(text))).replace(/,/g, ' , ').replace(/\s+/g, ' ').trim();
   const bare = stripFiller(s.replace(/,/g, '')).trim();
   if (!bare) return [];
 
   if (RE_UNDO.test(bare)) return [{ type: 'undo' }];
   if (RE_STOP.test(bare)) return [{ type: 'stop' }];
   const am = bare.match(RE_AMEND) || s.replace(/,/g, '').trim().match(RE_AMEND);
-  if (am) return [{ type: 'amend', qty: Number(am[1]), unit: unitOf(am[2]) }];
+  if (am) {
+    const qty = Number(am[1]), u = am[2];
+    if (u in MASS_UNITS) return [{ type: 'amend', grams: round1(qty * MASS_UNITS[u]) }];
+    if (SERVING_UNITS.has(u)) return [{ type: 'amend', servings: qty }];
+    return [{ type: 'amend', qty }];
+  }
   if (RE_TOTAL.test(bare) && !/\d/.test(bare)) return [{ type: 'total' }];
 
   return s
