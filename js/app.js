@@ -1,0 +1,517 @@
+// app.js — wires the UI to the parser, matcher, database and voice.
+//
+// Flow for every phrase (typed or spoken):
+//   parse(text) → intents
+//     item   → matchFood() in YOUR database → entry saved → spoken confirmation
+//              not found → "pending" card: add from label, or one USDA lookup (then saved forever)
+//     undo / amend / total / stop → handled here
+
+import * as db from './db.js';
+import { parse } from './parser.js';
+import { matchFood, rankFoods } from './match.js';
+import { searchUSDA } from './usda.js';
+import { Voice, speak, voiceSupported } from './voice.js';
+import { SEED_FOODS } from './foods-seed.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r0 = x => Math.round(x);
+const r1 = x => Math.round(x * 10) / 10;
+
+const DEFAULT_SETTINGS = { kcal: 2500, protein: 150, usdaKey: '', speak: true, wakeLock: true };
+
+const state = {
+  day: dayStr(),
+  foods: [],
+  entries: [],
+  settings: { ...DEFAULT_SETTINGS },
+  undo: [],          // stack of arrays of entry ids (one array per logged phrase)
+  pending: [],       // parsed items whose food isn't in the database yet
+  cooking: false,
+  wakeLock: null,
+};
+
+function dayStr(d = new Date()) {
+  const z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+function shiftDay(day, delta) {
+  const [y, m, d] = day.split('-').map(Number);
+  return dayStr(new Date(y, m - 1, d + delta));
+}
+
+// ---------- startup ----------
+async function init() {
+  if (!(await db.getKV('seeded'))) {
+    for (const f of SEED_FOODS) await db.putFood({ ...f });
+    await db.setKV('seeded', true);
+  }
+  state.settings = { ...DEFAULT_SETTINGS, ...((await db.getKV('settings')) || {}) };
+  navigator.storage?.persist?.().catch(() => {});
+  await refresh();
+  bindUI();
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+async function refresh() {
+  [state.foods, state.entries] = await Promise.all([db.allFoods(), db.entriesForDay(state.day)]);
+  state.entries.sort((a, b) => b.ts - a.ts);
+  render();
+}
+
+// ---------- rendering ----------
+function render() {
+  renderDay();
+  renderTotals();
+  renderEntries();
+  renderPending();
+  renderFoods();
+}
+
+function renderDay() {
+  const today = dayStr();
+  const label = state.day === today ? 'Today' : state.day === shiftDay(today, -1) ? 'Yesterday' : 'Log';
+  $('#dayLabel').textContent = label;
+  const [y, m, d] = state.day.split('-').map(Number);
+  $('#dayDate').textContent = new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  $('#nextDay').disabled = state.day >= today;
+}
+
+function totals() {
+  return state.entries.reduce((t, e) => ({ kcal: t.kcal + e.kcal, protein: t.protein + e.protein }), { kcal: 0, protein: 0 });
+}
+
+function renderTotals() {
+  const t = totals(), s = state.settings;
+  $('#kcalEaten').textContent = r0(t.kcal);
+  $('#kcalTarget').textContent = s.kcal;
+  $('#protEaten').textContent = r0(t.protein);
+  $('#protTarget').textContent = s.protein;
+  setBar('#kcalBar', t.kcal, s.kcal);
+  setBar('#protBar', t.protein, s.protein);
+  const kl = s.kcal - t.kcal, pl = s.protein - t.protein;
+  $('#kcalLeft').textContent = kl >= 0 ? `${r0(kl)} left` : `${r0(-kl)} over`;
+  $('#protLeft').textContent = pl > 0 ? `${r0(pl)} g to go` : 'Target hit';
+}
+function setBar(sel, v, target) {
+  const el = $(sel);
+  el.style.width = `${Math.min(100, target ? (v / target) * 100 : 0)}%`;
+  el.classList.toggle('over', sel === '#kcalBar' && v > target);
+}
+
+function renderEntries() {
+  const list = $('#entries');
+  list.innerHTML = state.entries.map(e => `
+    <li>
+      <div class="what">${esc(e.name)}<small>${r1(e.grams)} g · ${new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
+      <div class="nums">${r0(e.kcal)} kcal<span class="p">${r1(e.protein)} g protein</span></div>
+      <button class="x" data-del="${e.id}" aria-label="Delete ${esc(e.name)}">×</button>
+    </li>`).join('');
+  $('#emptyEntries').hidden = state.entries.length > 0;
+  $('#entryCount').textContent = state.entries.length ? `· ${state.entries.length}` : '';
+}
+
+function renderPending() {
+  const box = $('#pending');
+  const item = state.pending[0];
+  if (!item) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  const amount = item.grams != null ? `${item.grams} g` : `${item.servings} serving${item.servings === 1 ? '' : 's'}`;
+  box.innerHTML = `
+    <h3>“${esc(item.food)}” isn’t in your foods yet</h3>
+    <div class="hint">Wanted to log ${esc(amount)}. Add it once and it’s remembered.${state.pending.length > 1 ? ` (${state.pending.length - 1} more waiting)` : ''}</div>
+    <div class="row">
+      <button class="btn primary" data-act="label">Add from label</button>
+      <button class="btn" data-act="usda">Look up USDA</button>
+      <button class="btn" data-act="skip">Skip</button>
+    </div>
+    <ul class="usda-list" id="usdaList"></ul>`;
+}
+
+function renderFoods() {
+  const q = $('#foodSearch').value.trim();
+  const foods = q ? rankFoods(q, state.foods).map(r => r.food) : [...state.foods].sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || a.name.localeCompare(b.name));
+  $('#foodList').innerHTML = foods.map(f => `
+    <li data-food="${f.id}">
+      <div class="what">${esc(f.name)}<span class="tag">${esc(f.source)}</span>
+        <small>${f.aliases?.length ? esc(f.aliases.join(', ')) : 'no aliases'}${f.servingG ? ` · 1 ${esc(f.servingName || 'serving')} = ${r1(f.servingG)} g` : ''}</small></div>
+      <div class="nums">${r0(f.kcal100)} kcal<span class="p">${r1(f.protein100)} g</span></div>
+    </li>`).join('') || `<p class="empty">No foods match “${esc(q)}”.</p>`;
+}
+
+// ---------- logging ----------
+async function handleText(text, { fromVoice = false, strict = false } = {}) {
+  const intents = parse(text, { strict });
+  if (!intents.length) {
+    if (!strict) toast(`Couldn’t find a food in “${text}”`);
+    return;
+  }
+  const items = [];
+  for (const it of intents) {
+    if (it.type === 'item') items.push(it);
+    else if (it.type === 'undo') await undoLast();
+    else if (it.type === 'total') sayTotals();
+    else if (it.type === 'amend') await amendLast(it);
+    else if (it.type === 'stop') stopCooking();
+  }
+  if (items.length) await logItems(items, { fromVoice });
+}
+
+async function logItems(items, { fromVoice }) {
+  const batch = [], said = [], missing = [];
+  for (const item of items) {
+    const food = item.foodObj ?? matchFood(item.food, state.foods);
+    if (!food) { missing.push(item); continue; }
+    const grams = item.grams ?? (food.servingG ? item.servings * food.servingG : null);
+    if (grams == null) {
+      say(`How many grams? ${food.name} has no serving size.`);
+      toast(`Say grams for ${food.name}, or set its serving size in Foods`);
+      continue;
+    }
+    const entry = makeEntry(food, grams);
+    entry.id = await db.putEntry(entry);
+    batch.push(entry.id);
+    await db.putFood({ ...food, useCount: (food.useCount || 0) + 1, lastUsed: Date.now() });
+    said.push(entry);
+  }
+  if (batch.length) state.undo.push(batch);
+  if (missing.length) state.pending.push(...missing);
+  await refresh();
+
+  if (said.length === 1) {
+    const e = said[0];
+    say(`${r0(e.grams)} grams ${spokenName(e.name)}. ${r0(e.kcal)} calories, ${r0(e.protein)} protein.`);
+  } else if (said.length > 1) {
+    const k = said.reduce((s, e) => s + e.kcal, 0), p = said.reduce((s, e) => s + e.protein, 0);
+    say(`Logged ${said.length} items. ${r0(k)} calories, ${r0(p)} protein.`);
+  }
+  if (missing.length) say(`I don't know ${missing.map(m => m.food).join(' or ')} yet. Add it on screen.`);
+  if (said.length) toast(`Logged ${said.map(e => e.name).join(', ')}`);
+}
+
+function makeEntry(food, grams) {
+  return {
+    ts: Date.now(),
+    day: state.day,
+    foodId: food.id,
+    name: food.name,
+    grams: r1(grams),
+    kcal: (food.kcal100 * grams) / 100,
+    protein: (food.protein100 * grams) / 100,
+  };
+}
+
+async function undoLast() {
+  const batch = state.undo.pop();
+  if (!batch) {
+    const last = state.entries[0];
+    if (!last) return say('Nothing to undo.');
+    await db.deleteEntry(last.id);
+  } else {
+    for (const id of batch) await db.deleteEntry(id);
+  }
+  await refresh();
+  say('Removed.');
+  toast('Removed last entry');
+}
+
+async function amendLast({ qty, unit }) {
+  const lastId = state.undo.at(-1)?.at(-1) ?? state.entries[0]?.id;
+  const entry = lastId && (await db.getEntry(lastId));
+  if (!entry) return say('Nothing to change.');
+  const food = state.foods.find(f => f.id === entry.foodId);
+  if (!food) return say('That food was deleted.');
+  const grams = unit === 'serving' ? (food.servingG ? qty * food.servingG : null) : qty;
+  if (grams == null) return say(`${food.name} has no serving size.`);
+  const updated = { ...makeEntry(food, grams), id: entry.id, ts: entry.ts, day: entry.day };
+  await db.putEntry(updated);
+  await refresh();
+  say(`Changed to ${r0(grams)} grams. ${r0(updated.kcal)} calories, ${r0(updated.protein)} protein.`);
+}
+
+function sayTotals() {
+  const t = totals(), s = state.settings;
+  const kl = r0(s.kcal - t.kcal), pl = r0(s.protein - t.protein);
+  say(`${r0(t.kcal)} calories and ${r0(t.protein)} grams protein so far. ${kl >= 0 ? `${kl} calories left` : `${-kl} calories over`}, ${pl > 0 ? `${pl} grams protein to go` : 'protein target hit'}.`);
+}
+
+function spokenName(name) { return name.replace(/\(.*?\)/g, '').replace(/,.*$/, '').trim(); }
+
+// ---------- pending: add from label / USDA ----------
+async function resolvePending(food) {
+  const item = state.pending.shift();
+  if (item && food) await logItems([{ ...item, foodObj: food }], {});
+  else await refresh();
+}
+
+async function lookupUSDA() {
+  const item = state.pending[0];
+  const list = $('#usdaList');
+  list.innerHTML = '<li class="hint">Searching USDA…</li>';
+  try {
+    const results = await searchUSDA(item.food, state.settings.usdaKey);
+    if (!results.length) { list.innerHTML = '<li class="hint">No USDA match. Add it from the label instead.</li>'; return; }
+    list.innerHTML = results.map((r, i) => `
+      <li><button data-usda="${i}">${esc(r.description)}
+        <small>${r0(r.kcal100)} kcal · ${r1(r.protein100)} g protein per 100 g · ${esc(r.dataType)}</small></button></li>`).join('');
+    list.onclick = async e => {
+      const b = e.target.closest('[data-usda]');
+      if (!b) return;
+      const r = results[Number(b.dataset.usda)];
+      const food = { name: titleCase(item.food), aliases: [item.food], kcal100: r1(r.kcal100), protein100: r1(r.protein100),
+        servingG: null, servingName: '', source: 'usda', fdcId: r.fdcId, usdaName: r.description, useCount: 0 };
+      food.id = await db.putFood(food);
+      state.foods.push(food);
+      toast(`Saved ${food.name} from USDA`);
+      await resolvePending(food);
+    };
+  } catch (err) {
+    list.innerHTML = `<li class="hint">${esc(err.message)}</li>`;
+  }
+}
+
+function titleCase(s) { return s.replace(/\b\w/g, c => c.toUpperCase()); }
+
+// ---------- food dialog ----------
+let editingFood = null, dialogFromPending = false;
+
+function openFoodDialog(food = null, { prefillName = '', fromPending = false } = {}) {
+  editingFood = food;
+  dialogFromPending = fromPending;
+  const f = $('#foodForm');
+  f.reset();
+  $('#foodDlgTitle').textContent = food ? 'Edit food' : 'Add food';
+  $('#deleteFoodBtn').hidden = !food;
+  if (food) {
+    f.elements.name.value = food.name;
+    f.aliases.value = (food.aliases || []).join(', ');
+    f.basis.value = '100g';
+    f.kcal.value = food.kcal100;
+    f.protein.value = food.protein100;
+    f.servingG.value = food.servingG ?? '';
+    f.servingName.value = food.servingName ?? '';
+  } else {
+    f.elements.name.value = prefillName ? titleCase(prefillName) : '';
+    f.aliases.value = prefillName;
+  }
+  updatePreview();
+  $('#foodDlg').showModal();
+}
+
+function readFoodForm() {
+  const f = $('#foodForm');
+  const kcal = Number(f.kcal.value), protein = Number(f.protein.value), servingG = Number(f.servingG.value) || null;
+  const perServing = f.basis.value === 'serving';
+  if (perServing && !servingG) return { error: 'Enter the serving size in grams (it’s on the label next to the serving).' };
+  const factor = perServing ? 100 / servingG : 1;
+  return {
+    food: {
+      ...(editingFood || { source: 'label', useCount: 0 }),
+      name: f.elements.name.value.trim(),
+      aliases: f.aliases.value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
+      kcal100: r1(kcal * factor),
+      protein100: r1(protein * factor),
+      servingG,
+      servingName: f.servingName.value.trim(),
+    },
+  };
+}
+
+function updatePreview() {
+  const { food, error } = readFoodForm();
+  $('#foodPreview').textContent = error && $('#foodForm').kcal.value
+    ? error
+    : food && $('#foodForm').kcal.value ? `= ${food.kcal100} kcal and ${food.protein100} g protein per 100 g` : '';
+}
+
+async function saveFoodDialog() {
+  const { food, error } = readFoodForm();
+  if (error) { toast(error); return false; }
+  if (!food.name) return false;
+  food.id = await db.putFood(food);
+  toast(`Saved ${food.name}`);
+  if (dialogFromPending) await resolvePending(food);
+  else await refresh();
+  return true;
+}
+
+// ---------- cooking mode ----------
+const voice = voiceSupported ? new Voice({
+  onFinal: (text, mode) => {
+    status(`Heard: “${text}”`);
+    handleText(text, { fromVoice: true, strict: mode === 'cooking' });
+  },
+  onInterim: t => t && status(`… ${t}`),
+  onState: (s, err) => {
+    $('#micBtn').classList.toggle('on', s === 'listening' || s === 'cooking');
+    if (s === 'error') {
+      status(err === 'not-allowed' ? 'Microphone blocked — allow it in site settings.' : `Voice error: ${err}`);
+      if (err === 'not-allowed') stopCooking();
+    }
+  },
+}) : null;
+
+async function startCooking() {
+  if (!voice) return toast('Voice needs Chrome on Android or desktop');
+  state.cooking = true;
+  voice.startCooking();
+  $('#cookBtn').classList.add('on');
+  $('#cookLabel').textContent = 'Listening — say “done cooking” to stop';
+  if (state.settings.wakeLock && 'wakeLock' in navigator) {
+    try { state.wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+  }
+  say('Cooking mode on.');
+}
+
+function stopCooking() {
+  if (!state.cooking) return;
+  state.cooking = false;
+  voice?.stop();
+  $('#cookBtn').classList.remove('on');
+  $('#cookLabel').textContent = 'Start cooking mode';
+  state.wakeLock?.release().catch(() => {});
+  state.wakeLock = null;
+  status('');
+  say('Cooking mode off.');
+}
+
+// ---------- feedback ----------
+function say(text) {
+  status(text);
+  if (state.settings.speak) speak(text, voice);
+}
+function status(text) { $('#status').textContent = text; }
+let toastTimer;
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// ---------- events ----------
+function bindUI() {
+  $('#logForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const input = $('#logInput');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    await handleText(text);
+  });
+
+  $('#micBtn').addEventListener('click', () => {
+    if (!voice) return toast('Voice needs Chrome on Android or desktop');
+    if (state.cooking) return stopCooking();
+    voice.pushToTalk();
+    status('Listening…');
+  });
+
+  $('#cookBtn').addEventListener('click', () => (state.cooking ? stopCooking() : startCooking()));
+
+  // re-acquire wake lock when returning to the app
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && state.cooking && state.settings.wakeLock && 'wakeLock' in navigator) {
+      try { state.wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+    }
+  });
+
+  $('#entries').addEventListener('click', async e => {
+    const id = Number(e.target.closest('[data-del]')?.dataset.del);
+    if (!id) return;
+    await db.deleteEntry(id);
+    state.undo = state.undo.map(b => b.filter(x => x !== id)).filter(b => b.length);
+    await refresh();
+  });
+
+  $('#pending').addEventListener('click', async e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'label') openFoodDialog(null, { prefillName: state.pending[0].food, fromPending: true });
+    if (act === 'usda') lookupUSDA();
+    if (act === 'skip') { state.pending.shift(); renderPending(); }
+  });
+
+  $('#prevDay').addEventListener('click', () => { state.day = shiftDay(state.day, -1); state.undo = []; refresh(); });
+  $('#nextDay').addEventListener('click', () => { if (state.day < dayStr()) { state.day = shiftDay(state.day, 1); state.undo = []; refresh(); } });
+
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${b.dataset.view}`));
+    if (b.dataset.view === 'settings') fillSettings();
+    window.scrollTo(0, 0);
+  }));
+
+  // foods
+  $('#foodSearch').addEventListener('input', renderFoods);
+  $('#addFoodBtn').addEventListener('click', () => openFoodDialog());
+  $('#foodList').addEventListener('click', e => {
+    const id = Number(e.target.closest('[data-food]')?.dataset.food);
+    const food = state.foods.find(f => f.id === id);
+    if (food) openFoodDialog(food);
+  });
+  $('#foodForm').addEventListener('input', updatePreview);
+  $('#foodForm').addEventListener('submit', async e => {
+    if (e.submitter?.value !== 'save') return;           // Cancel closes the dialog
+    e.preventDefault();
+    if (await saveFoodDialog()) $('#foodDlg').close();
+  });
+  $('#deleteFoodBtn').addEventListener('click', async () => {
+    if (!editingFood) return;
+    await db.deleteFood(editingFood.id);
+    $('#foodDlg').close();
+    toast(`Deleted ${editingFood.name}`);
+    await refresh();
+  });
+
+  // settings
+  $('#settingsForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    state.settings = {
+      ...state.settings,
+      kcal: Number(f.kcal.value) || DEFAULT_SETTINGS.kcal,
+      protein: Number(f.protein.value) || DEFAULT_SETTINGS.protein,
+      speak: f.speak.checked,
+      wakeLock: f.wakeLock.checked,
+      usdaKey: f.usdaKey.value.trim(),
+    };
+    await db.setKV('settings', state.settings);
+    renderTotals();
+    toast('Settings saved');
+  });
+
+  $('#exportBtn').addEventListener('click', async () => {
+    const data = await db.exportAll();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `mise-backup-${dayStr()}.json` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  $('#importInput').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      await db.importAll(JSON.parse(await file.text()));
+      state.settings = { ...DEFAULT_SETTINGS, ...((await db.getKV('settings')) || {}) };
+      state.undo = [];
+      await refresh();
+      fillSettings();
+      toast('Backup restored');
+    } catch (err) { toast(err.message); }
+    e.target.value = '';
+  });
+}
+
+function fillSettings() {
+  const f = $('#settingsForm'), s = state.settings;
+  f.kcal.value = s.kcal;
+  f.protein.value = s.protein;
+  f.speak.checked = s.speak;
+  f.wakeLock.checked = s.wakeLock;
+  f.usdaKey.value = s.usdaKey;
+}
+
+init().catch(err => { console.error(err); toast(`Startup error: ${err.message}`); });

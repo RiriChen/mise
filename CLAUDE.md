@@ -1,0 +1,39 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Mise is a voice-first calorie and protein logger for cooking with a kitchen scale. It's a PWA written in plain HTML/CSS/ES modules. There's no framework, no bundler, no build step and no dependencies. All user data lives on the device in IndexedDB.
+
+## Commands
+
+```bash
+python3 -m http.server 8000                      # serve at http://localhost:8000 (npm start does the same)
+node --test                                      # run all tests (npm test)
+node --test --test-name-pattern="quantity last"  # run one test by name
+```
+
+Voice recognition needs a secure origin: `https://` or `http://localhost`. The service worker is skipped on `file:`. The app is deployed as static files (GitHub Pages, from the repo root).
+
+## Architecture
+
+Each phrase, typed or spoken, goes through this path:
+
+`voice.js` (or the text box) → `app.js handleText()` → `parser.js parse()` → intents → `match.js matchFood()` against the user's local food DB → `db.js putEntry()` → spoken confirmation
+
+- **`parser.js` and `match.js` are pure.** They have no DOM, no IndexedDB and no network access, so they run under `node --test` (`tests/parser.test.js`). Keep them that way. Parsing-sensitive logic belongs in these files, with a test for it.
+- **The parser is rule-based, not an LLM, on purpose.** It's free, instant and works offline. The pipeline is: normalize → number words to digits (`wordsToNumbers`) → command regexes (undo / stop / amend / total) → split on `, and plus with then` → `parseItem`. An item is either `{food, grams}` (mass units, where `ml` counts as grams) or `{food, servings}`. Servings are converted using the food's `servingG` in `app.js logItems`.
+- **Strict mode** (`parse(text, {strict:true})`) is used in cooking mode, which listens continuously. It drops segments without a number, so background talk doesn't get logged.
+- **How matching works:** the phrase is scored against the food's name and aliases with `similarity()`. Results below `MATCH_THRESHOLD` (0.7) are dropped. Near-ties go to the food with the higher `useCount`. When nothing matches, the item becomes a "pending" card. From there the user can add the food from its label, or do one USDA lookup (`usda.js`), and the food is then saved locally for good.
+- **Data model** (`db.js`, IndexedDB `mise` v1): the stores are `foods` (values per 100 g), `entries` (indexed by `day` 'YYYY-MM-DD') and `kv` (`settings`, `seeded`). Each entry stores **snapshot** `kcal`/`protein` computed when it was logged. Editing a food later doesn't change past entries. `amendLast` recomputes the entry from the current food. Any schema change needs a `VERSION` bump plus handling in `onupgradeneeded`. Also keep `exportAll`/`importAll` (JSON backup) in sync with it.
+- **Seed foods** (`foods-seed.js`) are loaded only once, on first run, which is gated by the `kv.seeded` flag. Editing the seed list doesn't affect existing installs.
+- **Echo guard in `voice.js`:** `speak()` pauses recognition while text-to-speech is playing, so the app doesn't log its own confirmation. Cooking mode restarts recognition when Chrome ends the session on silence.
+- **Undo** is an in-memory stack in `app.js state.undo`, with one array of entry ids per logged phrase. It doesn't survive a reload.
+
+## Gotchas
+
+- **`sw.js` serves app files cache-first.** After changing any shipped file, bump `VERSION` in `sw.js`, or installed phones keep the old code. Add new files to the `SHELL` list too.
+- The USDA API key is entered in Settings and stored in IndexedDB. Never hardcode it or commit it.
+- `skills/` is a separate cloned git repo (Anthropic's skills collection). It isn't part of the app. Ignore it unless asked.
+- `*:Zone.Identifier` files are Windows download metadata. They aren't source files.

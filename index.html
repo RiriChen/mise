@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#141517">
+  <title>Mise — macro log</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <button class="icon-btn" id="prevDay" aria-label="Previous day">‹</button>
+    <div class="day">
+      <strong id="dayLabel">Today</strong>
+      <span id="dayDate"></span>
+    </div>
+    <button class="icon-btn" id="nextDay" aria-label="Next day">›</button>
+  </header>
+
+  <main>
+    <!-- TODAY -->
+    <section id="view-today" class="view active">
+      <div class="readout" aria-live="polite">
+        <div class="meter">
+          <div class="meter-head">
+            <span class="label">Calories</span>
+            <span class="big"><b id="kcalEaten">0</b><small> / <span id="kcalTarget">0</span></small></span>
+          </div>
+          <div class="bar"><i id="kcalBar"></i></div>
+          <span class="left" id="kcalLeft"></span>
+        </div>
+        <div class="meter">
+          <div class="meter-head">
+            <span class="label">Protein</span>
+            <span class="big"><b id="protEaten">0</b><small> g / <span id="protTarget">0</span> g</small></span>
+          </div>
+          <div class="bar protein"><i id="protBar"></i></div>
+          <span class="left" id="protLeft"></span>
+        </div>
+      </div>
+
+      <form id="logForm" class="logbar" autocomplete="off">
+        <input id="logInput" type="text" inputmode="text" enterkeyhint="done"
+               placeholder="200 g chicken breast, 2 eggs…" aria-label="What did you add?">
+        <button type="button" class="mic" id="micBtn" aria-label="Speak">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+        </button>
+      </form>
+
+      <button id="cookBtn" class="cook" type="button">
+        <span class="dot"></span><span id="cookLabel">Start cooking mode</span>
+      </button>
+      <p id="status" class="status" aria-live="polite"></p>
+
+      <div id="pending" class="card pending" hidden></div>
+
+      <h2 class="section-h">Logged <span id="entryCount"></span></h2>
+      <ul id="entries" class="entries"></ul>
+      <p id="emptyEntries" class="empty">Nothing logged yet. Try typing <em>200 g chicken breast</em> or tap the mic.</p>
+    </section>
+
+    <!-- FOODS -->
+    <section id="view-foods" class="view">
+      <div class="row">
+        <input id="foodSearch" type="search" placeholder="Search your foods" aria-label="Search foods">
+        <button class="btn primary" id="addFoodBtn" type="button">Add food</button>
+      </div>
+      <p class="hint">Your database. Logging matches these names and aliases first, so no API calls are needed. Values are per 100 g.</p>
+      <ul id="foodList" class="foods"></ul>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view">
+      <form id="settingsForm" class="card form">
+        <h2>Daily targets</h2>
+        <label>Calories <input name="kcal" type="number" inputmode="numeric" min="0" step="10"></label>
+        <label>Protein (g) <input name="protein" type="number" inputmode="numeric" min="0" step="1"></label>
+        <h2>Voice</h2>
+        <label class="check"><input name="speak" type="checkbox"> Speak confirmations</label>
+        <label class="check"><input name="wakeLock" type="checkbox"> Keep screen on in cooking mode</label>
+        <h2>USDA lookup</h2>
+        <label>API key <input name="usdaKey" type="text" autocomplete="off" spellcheck="false" placeholder="Paste your free key"></label>
+        <p class="hint">Get one free at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov/api-key-signup</a>. Stored only on this device. Only used when a food isn’t in your database.</p>
+        <button class="btn primary" type="submit">Save settings</button>
+      </form>
+
+      <div class="card form">
+        <h2>Backup</h2>
+        <p class="hint">Your data lives in this browser. Export a backup now and then.</p>
+        <div class="row">
+          <button class="btn" id="exportBtn" type="button">Export JSON</button>
+          <label class="btn file">Import JSON<input id="importInput" type="file" accept="application/json,.json" hidden></label>
+        </div>
+      </div>
+
+      <div class="card form">
+        <h2>Voice commands</h2>
+        <ul class="cmds">
+          <li><b>200 grams chicken breast</b> · <b>chicken 182 g</b> · <b>4 oz salmon</b></li>
+          <li><b>2 eggs and a banana</b> — counts use the food’s serving size</li>
+          <li><b>change that to 180</b> — fixes the last item</li>
+          <li><b>undo</b> · <b>what’s my total</b> · <b>done cooking</b></li>
+        </ul>
+        <p class="hint">In cooking mode, only phrases with a number are logged, so normal talk is ignored.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs" aria-label="Sections">
+    <button data-view="today" class="active" type="button">Today</button>
+    <button data-view="foods" type="button">Foods</button>
+    <button data-view="settings" type="button">Settings</button>
+  </nav>
+
+  <!-- Add / edit food -->
+  <dialog id="foodDlg">
+    <form id="foodForm" method="dialog" class="form">
+      <h2 id="foodDlgTitle">Add food</h2>
+      <label>Name <input name="name" required placeholder="Whey protein (Optimum)"></label>
+      <label>Also called <input name="aliases" placeholder="whey, protein powder"></label>
+      <fieldset class="basis">
+        <legend>Nutrition values are</legend>
+        <label class="check"><input type="radio" name="basis" value="serving" checked> per serving (from label)</label>
+        <label class="check"><input type="radio" name="basis" value="100g"> per 100 g</label>
+      </fieldset>
+      <div class="grid2">
+        <label>Calories <input name="kcal" type="number" inputmode="decimal" step="any" min="0" required></label>
+        <label>Protein (g) <input name="protein" type="number" inputmode="decimal" step="any" min="0" required></label>
+      </div>
+      <div class="grid2">
+        <label>Serving size (g) <input name="servingG" type="number" inputmode="decimal" step="any" min="0"></label>
+        <label>Serving name <input name="servingName" placeholder="scoop"></label>
+      </div>
+      <p class="hint" id="foodPreview"></p>
+      <div class="row end">
+        <button class="btn danger" id="deleteFoodBtn" type="button" hidden>Delete</button>
+        <span class="grow"></span>
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
