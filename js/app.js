@@ -16,7 +16,7 @@ import { Voice, speak, voiceSupported } from './voice.js';
 import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
 import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
 import { newBatch, batchTotals, finishBatch, manualMeal, batchLeft, isFinishedBatch } from './batch.js';
-import { monthGrid, monthRange, summarizeDays, monthStats } from './calendar.js';
+import { monthGrid, monthRange, summarizeDays } from './calendar.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -752,16 +752,9 @@ async function renderCalendar() {
   if (req !== calRequest) return;
   const days = summarizeDays(entries);
   const t = { kcal: state.settings.kcal, protein: state.settings.protein };
-  const s = monthStats(days, t);
   const today = dayStr();
   $('#calMonth').textContent = new Date(cal.y, cal.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   $('#calNext').disabled = to >= today;   // no future months
-  $('#calStats').innerHTML = s.daysLogged ? `
-    <div><b>${s.daysLogged}</b><span>days logged</span></div>
-    <div><b>${r0(s.avgKcal)}</b><span>avg calories</span></div>
-    <div><b>${r0(s.avgProtein)} g</b><span>avg protein</span></div>
-    <div><b>${s.proteinHits}</b><span>protein hit ✓</span></div>`
-    : '<p class="hint">Nothing logged this month.</p>';
   const fmtDay = d => new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   $('#calGrid').innerHTML = monthGrid(cal.y, cal.m).flat().map(d => {
     if (!d) return '<span class="cal-pad"></span>';

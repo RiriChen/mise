@@ -165,11 +165,6 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 /* calendar */
 .cal-head { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .cal-head h2 { margin: 0; font-size: 18px; }
-.cal-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 14px; }
-.cal-stats div { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; text-align: center; }
-.cal-stats b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
-.cal-stats span { font-size: 12px; color: var(--muted); }
-.cal-stats .hint { grid-column: 1 / -1; }
 .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .cal-week span { text-align: center; font-size: 12px; color: var(--muted); padding-bottom: 4px; }
 .cal-day { position: relative; min-height: 56px; display: flex; flex-direction: column; align-items: stretch; gap: 2px;

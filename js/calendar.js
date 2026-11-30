@@ -27,16 +27,3 @@ export function summarizeDays(entries) {
   }
   return days;
 }
-
-/** Month summary over the days that have anything logged. Targets: { kcal, protein }. */
-export function monthStats(days, targets) {
-  const logged = [...days.values()].filter(d => d.count);
-  const n = logged.length;
-  return {
-    daysLogged: n,
-    avgKcal: n ? logged.reduce((s, d) => s + d.kcal, 0) / n : 0,
-    avgProtein: n ? logged.reduce((s, d) => s + d.protein, 0) / n : 0,
-    proteinHits: logged.filter(d => d.protein >= targets.protein).length,
-    overDays: logged.filter(d => d.kcal > targets.kcal).length,
-  };
-}
