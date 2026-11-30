@@ -75,6 +75,15 @@
 
     <!-- SETTINGS -->
     <section id="view-settings" class="view">
+      <div class="card form" id="syncCard">
+        <h2>Sync</h2>
+        <p class="hint" id="syncText"></p>
+        <div class="row">
+          <button class="btn primary" id="signInBtn" type="button" hidden>Sign in with Google</button>
+          <button class="btn" id="signOutBtn" type="button" hidden>Sign out</button>
+        </div>
+      </div>
+
       <form id="settingsForm" class="card form">
         <h2>Daily targets</h2>
         <label>Calories <input name="kcal" type="number" inputmode="numeric" min="0" step="10"></label>
@@ -84,7 +93,7 @@
         <label class="check"><input name="wakeLock" type="checkbox"> Keep screen on in cooking mode</label>
         <h2>USDA lookup</h2>
         <label>API key <input name="usdaKey" type="text" autocomplete="off" spellcheck="false" placeholder="Paste your free key"></label>
-        <p class="hint">Get one free at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov/api-key-signup</a>. Stored only on this device. Only used when a food isn’t in your database.</p>
+        <p class="hint">Get one free at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov/api-key-signup</a>. Stored on this device, and in your private account when you’re signed in to sync. Only used when a food isn’t in your database.</p>
         <button class="btn primary" type="submit">Save settings</button>
       </form>
 

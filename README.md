@@ -2,7 +2,7 @@
 
 You weigh it, say it, and it's logged. Mise tracks **calories and protein** against daily targets. It's built for cooking with fresh ingredients and a kitchen scale, plus packaged foods with labels.
 
-It is a **Progressive Web App (PWA)**: a plain HTML/CSS/JS site you can install on your phone like an app. There's no framework and no build step. Your data lives on your phone.
+It is a **Progressive Web App (PWA)**: a plain HTML/CSS/JS site you can install on your phone like an app. There's no framework and no build step. Your data lives on your phone, and if you sign in with Google it syncs across your devices through Firebase.
 
 ## Run it
 
@@ -19,7 +19,23 @@ node --test                      # run the parser and matcher tests
 3. Open `https://<you>.github.io/<repo>/` in Chrome, then use **⋮ → Add to Home screen / Install app**.
 4. Open **Settings** in the app: set your targets, and paste a free USDA key ([sign up here](https://fdc.nal.usda.gov/api-key-signup)).
 
-The USDA key is saved on your phone only. Never commit it to the repo.
+The USDA key is saved on your phone, and in your private Firebase folder if you use sync. Never commit it to the repo.
+
+## Sync across devices (optional)
+
+Sync uses a free Firebase project: Google sign-in plus a Firestore database. Until `js/firebase-config.js` has a config, the app runs without sync.
+
+1. At [console.firebase.google.com](https://console.firebase.google.com), create a project. Google Analytics isn't needed.
+2. **Build → Authentication → Get started → Sign-in method → Google → Enable.**
+3. **Authentication → Settings → Authorized domains → Add domain:** `<you>.github.io`.
+4. **Build → Firestore Database → Create database.** Pick a nearby location and start in **production mode**.
+5. **Firestore → Rules:** paste the contents of `firestore.rules` and publish. Only you can then read or write your own data.
+6. **Project settings → Your apps → Web (`</>`):** register an app, then copy the `firebaseConfig` object into `js/firebase-config.js`. These values are public by design; the rules are what protect your data.
+7. Push, then open **Settings → Sync → Sign in with Google** on each device.
+
+The first time a device signs in, its foods and log are copied into your account. Foods your account already has (matched by name) aren't duplicated. When you're signed out, the app shows that device's own data again.
+
+**Testing sync locally:** with the [Firebase emulators](https://firebase.google.com/docs/emulator-suite) running (`firebase emulators:start --only auth,firestore --project demo-mise`, which needs Java), open `http://localhost:8000/?emulator`. The app then talks to the emulators instead of a real project.
 
 ## How it works
 
@@ -46,6 +62,9 @@ The USDA key is saved on your phone only. Never commit it to the repo.
 | `js/parser.js` | Parsing natural language without an LLM: regex, tokenizing, a small number-word state machine. **Pure functions, unit-tested.** |
 | `js/match.js` | Fuzzy matching: normalizing, token overlap, Levenshtein distance, ranking. |
 | `js/db.js` | IndexedDB, the browser's on-device database, wrapped in promises. |
+| `js/cloud.js` | Sync: Google sign-in, and a Firestore-backed store with the same functions as `db.js`. |
+| `js/store.js` | Points the app at `db.js` (signed out) or `cloud.js` (signed in). |
+| `js/migrate.js` | Plans copying a device's data into the account on first sign-in. **Pure functions, unit-tested.** |
 | `js/usda.js` | Calling a REST API, then pulling nutrients out by ID (1008 = kcal, 1003 = protein). |
 | `js/voice.js` | Web Speech API for recognition and text-to-speech, plus auto-restart and a pause-while-speaking guard. |
 | `js/app.js` | The glue: state, rendering, events, undo/amend, wake lock. |
@@ -70,7 +89,7 @@ The starter foods are approximate USDA values per 100 g. Edit them in **Foods** 
 2. **Barcode scan:** use Open Food Facts (free, no key) with the camera via `BarcodeDetector`, which works on Android Chrome.
 3. **Bluetooth scale:** an HX711 amplifier, a load cell and an ESP32 advertising the standard Weight Scale service (0x181D / 0x2A9D), read in the app with Web Bluetooth. Then "olive oil" logs the weight change automatically.
 4. **History:** weekly averages and a protein-hit streak chart.
-5. **Sync / backup:** at the moment, use Export JSON. Later this could be a small backend or a file in Google Drive.
+5. **Backup:** sync covers devices. Export JSON is still there for a file copy.
 
 ## Known limits
 

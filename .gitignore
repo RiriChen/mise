@@ -4,3 +4,4 @@ node_modules/
 mise-backup-*.json
 *:Zone.Identifier
 skills/
+*-debug.log

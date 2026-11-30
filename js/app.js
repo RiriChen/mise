@@ -6,7 +6,9 @@
 //              not found → "pending" card: add from label, or one USDA lookup (then saved forever)
 //     undo / amend / total / stop → handled here
 
-import * as db from './db.js';
+import * as db from './store.js';
+import { startFirebase, signIn, signOut, migrateLocalData, createCloudStore } from './cloud.js';
+import { firebaseConfig } from './firebase-config.js';
 import { parse } from './parser.js';
 import { matchFood, rankFoods } from './match.js';
 import { searchUSDA } from './usda.js';
@@ -27,6 +29,8 @@ const state = {
   settings: { ...DEFAULT_SETTINGS },
   undo: [],          // stack of arrays of entry ids (one array per logged phrase)
   pending: [],       // parsed items whose food isn't in the database yet
+  user: null,        // { uid, email } when signed in to sync
+  sync: { configured: false, pending: false, offline: false, error: '' },
   cooking: false,
   wakeLock: null,
 };
@@ -41,16 +45,21 @@ function shiftDay(day, delta) {
 }
 
 // ---------- startup ----------
+let ready = false;   // true once the first render is done
+
 async function init() {
   if (!(await db.getKV('seeded'))) {
     for (const f of SEED_FOODS) await db.putFood({ ...f });
     await db.setKV('seeded', true);
   }
-  state.settings = { ...DEFAULT_SETTINGS, ...((await db.getKV('settings')) || {}) };
   navigator.storage?.persist?.().catch(() => {});
+  await setupSync();
+  await loadSettings();
   await refresh();
   bindUI();
   showVersion();
+  renderSync();
+  ready = true;
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     // A new service worker takes over as soon as it installs (skipWaiting), but this page
     // is still running the old code until it reloads, so offer the reload.
@@ -61,6 +70,88 @@ async function init() {
     // updateViaCache 'none': check sw.js AND version.js against the server, not the 10-minute HTTP cache
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
+}
+
+async function loadSettings() {
+  state.settings = { ...DEFAULT_SETTINGS, ...((await db.getKV('settings')) || {}) };
+}
+
+// ---------- sync (cloud.js) ----------
+// Signed out: data lives in this device's IndexedDB (db.js).
+// Signed in: data lives in the Google account's Firestore folder, cached on every device.
+const EMULATOR = new URLSearchParams(location.search).has('emulator');   // local testing only
+const EMULATOR_CONFIG = { apiKey: 'demo-key', authDomain: 'localhost', projectId: 'demo-mise', appId: 'demo' };
+let cloudStore = null;
+let switching = Promise.resolve();
+
+async function setupSync() {
+  const config = EMULATOR ? EMULATOR_CONFIG : firebaseConfig;
+  if (!config) return;
+  state.sync.configured = true;
+  let gotFirstUser;
+  const firstUser = new Promise(r => { gotFirstUser = r; });
+  try {
+    await startFirebase(config, {
+      emulator: EMULATOR,
+      // sign-in changes are queued so two can't interleave
+      onUser: user => { switching = switching.then(() => switchUser(user)).then(gotFirstUser, gotFirstUser); },
+    });
+  } catch (err) {
+    console.error(err);
+    state.sync.error = 'Couldn’t load sync, so this device’s data is shown. Check your connection and reopen the app.';
+    return;
+  }
+  // a signed-in user is restored from the device; don't hang forever if that stalls
+  await Promise.race([firstUser, new Promise(r => setTimeout(r, 6000))]);
+}
+
+async function switchUser(user) {
+  if ((user?.uid ?? null) === (state.user?.uid ?? null)) return;
+  cloudStore?.close();
+  cloudStore = null;
+  state.user = user ? { uid: user.uid, email: user.email } : null;
+  if (user) {
+    try {
+      const copied = await migrateLocalData(user.uid);
+      if (copied && (copied.foods || copied.entries)) {
+        toast(`Copied ${copied.foods} foods and ${copied.entries} log entries from this device to your account`);
+      }
+    } catch (err) {
+      console.error(err);
+      toast('Couldn’t copy this device’s data to your account. It will retry next time you sign in.');
+    }
+    cloudStore = createCloudStore(user.uid, {
+      onChange: () => ready && reloadAll(),
+      onStatus: s => { Object.assign(state.sync, s); renderSync(); },
+      onError: err => { console.error(err); toast(`Sync problem: ${err.code || err.message}`); },
+    });
+  }
+  db.useStore(cloudStore);
+  state.undo = [];
+  state.pending = [];
+  if (ready) await reloadAll();
+}
+
+async function reloadAll() {
+  await loadSettings();
+  await refresh();
+  renderSync();
+}
+
+function renderSync() {
+  const card = $('#syncCard');
+  if (!card) return;
+  const { configured, error, pending, offline } = state.sync;
+  let text;
+  if (!configured) text = 'Sync isn’t set up yet, so your foods and log are saved on this device only.';
+  else if (error) text = error;
+  else if (!state.user) text = 'Sign in to keep your foods, log and settings in sync across your devices. The first time, this device’s data is copied to your account.';
+  else if (offline) text = `Signed in as ${state.user.email}. Offline: changes are saved here and will sync when you’re back online.`;
+  else if (pending) text = `Signed in as ${state.user.email}. Syncing…`;
+  else text = `Signed in as ${state.user.email}. All changes synced.`;
+  $('#syncText').textContent = text;
+  $('#signInBtn').hidden = !configured || !!error || !!state.user;
+  $('#signOutBtn').hidden = !state.user;
 }
 
 // ---------- version / updates ----------
@@ -457,11 +548,13 @@ function bindUI() {
     }
   });
 
+  // ids are numbers on this device's database and text in the synced account: compare as text
   $('#entries').addEventListener('click', async e => {
-    const id = Number(e.target.closest('[data-del]')?.dataset.del);
-    if (!id) return;
-    await db.deleteEntry(id);
-    state.undo = state.undo.map(b => b.filter(x => x !== id)).filter(b => b.length);
+    const key = e.target.closest('[data-del]')?.dataset.del;
+    const entry = key && state.entries.find(x => String(x.id) === key);
+    if (!entry) return;
+    await db.deleteEntry(entry.id);
+    state.undo = state.undo.map(b => b.filter(x => x !== entry.id)).filter(b => b.length);
     await refresh();
   });
 
@@ -486,8 +579,8 @@ function bindUI() {
   $('#foodSearch').addEventListener('input', renderFoods);
   $('#addFoodBtn').addEventListener('click', () => openFoodDialog());
   $('#foodList').addEventListener('click', e => {
-    const id = Number(e.target.closest('[data-food]')?.dataset.food);
-    const food = state.foods.find(f => f.id === id);
+    const key = e.target.closest('[data-food]')?.dataset.food;
+    const food = key && state.foods.find(f => String(f.id) === key);
     if (food) openFoodDialog(food);
   });
   $('#foodForm').addEventListener('input', updatePreview);
@@ -521,6 +614,15 @@ function bindUI() {
     toast('Settings saved');
   });
 
+  $('#signInBtn').addEventListener('click', () => signIn().catch(err => {
+    console.error(err);
+    toast(err.code === 'auth/unauthorized-domain' ? 'This web address isn’t allowed in Firebase yet (Authentication → Settings → Authorized domains)' : `Sign-in failed: ${err.code || err.message}`);
+  }));
+  $('#signOutBtn').addEventListener('click', async () => {
+    await signOut();
+    toast('Signed out. Showing this device’s own data.');
+  });
+
   $('#updateBtn').addEventListener('click', checkForUpdate);
   $('#reloadBtn').addEventListener('click', () => location.reload());
 
@@ -534,9 +636,10 @@ function bindUI() {
   $('#importInput').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
+    if (db.isCloud() && !confirm('This replaces all foods and log entries in your account, on every device. Continue?')) { e.target.value = ''; return; }
     try {
       await db.importAll(JSON.parse(await file.text()));
-      state.settings = { ...DEFAULT_SETTINGS, ...((await db.getKV('settings')) || {}) };
+      await loadSettings();
       state.undo = [];
       await refresh();
       fillSettings();

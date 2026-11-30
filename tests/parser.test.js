@@ -129,3 +129,32 @@ test('version.js is valid and matches package.json', () => {
   assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 });
+
+test('first sign-in copies this device into the account without duplicates', async () => {
+  const { planMigration } = await import('../js/migrate.js');
+  let n = 0;
+  const newId = () => `id${++n}`;
+  const localFoods = [
+    { id: 1, name: 'Egg, whole', kcal100: 143 },
+    { id: 2, name: 'Whey protein', kcal100: 400 },
+  ];
+  const localEntries = [
+    { id: 7, foodId: 1, day: '2026-11-30', grams: 100 },
+    { id: 8, foodId: 2, day: '2026-11-30', grams: 30 },
+  ];
+  // empty account: everything goes up with new ids, entries follow their foods
+  const fresh = planMigration({ localFoods, localEntries, remoteFoods: [], newId });
+  assert.deepEqual(fresh.foods.map(f => [f.id, f.name]), [['id1', 'Egg, whole'], ['id2', 'Whey protein']]);
+  assert.deepEqual(fresh.entries.map(e => [e.id, e.foodId]), [['id3', 'id1'], ['id4', 'id2']]);
+
+  // account already has eggs (second device): reuse it, don't upload a second copy
+  n = 0;
+  const second = planMigration({ localFoods, localEntries, remoteFoods: [{ id: 'cloud-egg', name: 'Egg, Whole' }], newId });
+  assert.deepEqual(second.foods.map(f => f.name), ['Whey protein']);
+  assert.deepEqual(second.entries.map(e => e.foodId), ['cloud-egg', 'id1']);
+});
+
+test('service worker caches the same Firebase SDK version the app loads', () => {
+  const sdk = file => readFileSync(new URL(file, import.meta.url), 'utf8').match(/gstatic\.com\/firebasejs\/([\d.]+)/)[1];
+  assert.equal(sdk('../sw.js'), sdk('../js/cloud.js'));
+});
