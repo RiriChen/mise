@@ -83,6 +83,7 @@
         <span class="hint" id="mealsCookingText"></span>
       </button>
       <button id="mealsStartBtn" class="cook" type="button">Start a meal-prep batch</button>
+      <button id="manualMealBtn" class="cook" type="button">Add a meal by hand</button>
 
       <h2 class="section-h">Ready to eat</h2>
       <ul id="readyMeals" class="foods"></ul>
@@ -179,6 +180,38 @@
         <p class="hint">Weigh the whole finished dish to log uneven portions by grams. Weigh it without the pot.</p>
         <p class="hint" id="batchPreview"></p>
       </div>
+      <div class="row end">
+        <span class="grow"></span>
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- A meal entered by hand -->
+  <dialog id="mealDlg">
+    <form id="mealForm" method="dialog" class="form">
+      <h2>Add a meal by hand</h2>
+      <p class="hint">For when you cooked without logging the ingredients. Use the recipe’s numbers or your best estimate.</p>
+      <div class="grid2">
+        <label>Name <input name="mealName" placeholder="Chili" autocomplete="off"></label>
+        <label>Servings <input name="servings" type="number" inputmode="decimal" step="any" min="0" placeholder="4"></label>
+      </div>
+      <fieldset class="basis">
+        <legend>Numbers are</legend>
+        <label class="check"><input type="radio" name="basis" value="serving" checked> per serving</label>
+        <label class="check"><input type="radio" name="basis" value="batch"> for the whole batch</label>
+      </fieldset>
+      <div class="grid2">
+        <label>Calories <input name="kcal" type="number" inputmode="decimal" step="any" min="0"></label>
+        <label>Protein (g) <input name="protein" type="number" inputmode="decimal" step="any" min="0"></label>
+      </div>
+      <label>Cooked weight (g) <input name="cookedG" type="number" inputmode="decimal" step="any" min="0" placeholder="optional: lets you log portions in grams"></label>
+      <details id="mealMore" class="more">
+        <summary>More nutrition (optional)</summary>
+        <div class="grid2" id="mealNutrientFields"></div>
+      </details>
+      <p class="hint" id="mealPreview"></p>
       <div class="row end">
         <span class="grow"></span>
         <button class="btn" value="cancel" formnovalidate>Cancel</button>

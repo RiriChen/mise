@@ -15,7 +15,7 @@ import { searchUSDA } from './usda.js';
 import { Voice, speak, voiceSupported } from './voice.js';
 import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
 import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
-import { newBatch, batchTotals, finishBatch, batchLeft, isFinishedBatch } from './batch.js';
+import { newBatch, batchTotals, finishBatch, manualMeal, batchLeft, isFinishedBatch } from './batch.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -243,7 +243,7 @@ function renderEntries() {
   const list = $('#entries');
   list.innerHTML = state.entries.map(e => `
     <li>
-      <div class="what">${esc(e.name)}<small>${r1(e.grams)} g · ${new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
+      <div class="what">${esc(e.name)}<small>${e.servingsOnly && e.servings != null ? `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'}` : `${r1(e.grams)} g`} · ${new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
       <div class="nums">${r0(e.kcal)} kcal<span class="p">${r1(e.protein)} g protein</span></div>
       <button class="x" data-del="${e.id}" aria-label="Delete ${esc(e.name)}">×</button>
     </li>`).join('');
@@ -385,6 +385,8 @@ async function logItems(items, { fromVoice }) {
 function makeEntry(food, grams, servings = null) {
   return {
     ...(servings != null && { servings }),
+    // a meal without a cooked weight: its grams are nominal, so show the servings instead
+    ...(food.batch && !food.batch.cookedG && { servingsOnly: true }),
     ts: Date.now(),
     day: state.day,
     foodId: food.id,
@@ -432,6 +434,9 @@ async function amendLast(amend) {
   if (amend.qty != null) {
     if (entry.servings != null && amend.qty < 20) servings = amend.qty;
     else grams = amend.qty;
+  }
+  if (food.batch && !food.batch.cookedG && servings == null) {
+    return say(`${spokenName(food.name)} wasn't weighed, so change it in servings. Say change that to 2 servings.`);
   }
   if (servings != null) {
     if (!food.servingG) return say(`${spokenName(food.name)} has no serving size.`);
@@ -490,30 +495,88 @@ async function finishBatchWith({ servings, cookedG }) {
   await completeBatch({ servings, cookedG });
 }
 
-async function completeBatch({ servings = null, cookedG = null, name = null }) {
-  if (name) state.batch.name = name;
-  // two batches of the same thing on the same day get "#2", "#3" so they can be told apart
-  const date = shortDate(state.batch.day);
+/**
+ * Save a new meal (finished batch or one entered by hand). makeFood(dateLabel) builds it.
+ * Two meals of the same name on the same day get "#2", "#3" so they can be told apart, and the
+ * newest one answers to the plain name: older ones keep only their dated names.
+ */
+async function saveMealFood(makeFood, day) {
+  const date = shortDate(day);
   let label = date;
-  for (let n = 2; state.foods.some(f => f.name === finishBatch(state.batch, { servings: 1 }, label).name); n++) label = `${date}, #${n}`;
-  const food = finishBatch(state.batch, { servings, cookedG }, label);
-  if (food.error === 'empty') { say('The batch has no ingredients yet.'); return false; }
-  if (food.error === 'amount') { say('Say how many servings it makes, or the cooked weight.'); return false; }
-  // the newest batch answers to its plain name; older batches keep only their dated names
+  for (let n = 2; state.foods.some(f => f.name === makeFood(label).name); n++) label = `${date}, #${n}`;
+  const food = makeFood(label);
+  if (food.error) return food;
   const alias = food.aliases[0];
   for (const f of state.foods) {
     if (f.source === 'batch' && f.aliases?.includes(alias)) await db.putFood({ ...f, aliases: f.aliases.filter(a => a !== alias) });
   }
   food.id = await db.putFood(food);
-  state.batch = null;
-  state.undo = state.undo.filter(ids => !ids.some(isBatchId));
-  await saveBatch();
-  await refresh();
+  return food;
+}
+
+function sayMealSaved(food) {
+  const alias = food.aliases[0];
   const each = food.servingG
     ? `${food.batch.servings} servings, ${r0((food.kcal100 * food.servingG) / 100)} calories and ${r0((food.protein100 * food.servingG) / 100)} protein each`
     : `${r0(food.kcal100)} calories per 100 grams`;
   say(`Saved ${spokenName(food.name)}: ${each}.`);
   toast(`Saved ${food.name}. Log it any day: “1 serving ${alias}”${food.batch.cookedG ? ` or “300 g ${alias}”` : ''}`);
+}
+
+async function completeBatch({ servings = null, cookedG = null, name = null }) {
+  if (name) state.batch.name = name;
+  const batch = state.batch;
+  const food = await saveMealFood(label => finishBatch(batch, { servings, cookedG }, label), batch.day);
+  if (food.error === 'empty') { say('The batch has no ingredients yet.'); return false; }
+  if (food.error === 'amount') { say('Say how many servings it makes, or the cooked weight.'); return false; }
+  state.batch = null;
+  state.undo = state.undo.filter(ids => !ids.some(isBatchId));
+  await saveBatch();
+  await refresh();
+  sayMealSaved(food);
+  return true;
+}
+
+// ---------- meals entered by hand (cooked without logging the ingredients) ----------
+function openMealDialog() {
+  const f = $('#mealForm');
+  f.reset();
+  $('#mealMore').open = false;
+  updateMealPreview();
+  $('#mealDlg').showModal();
+}
+
+function readMealForm() {
+  const f = $('#mealForm');
+  const num = v => (v === '' ? null : Number(v));
+  return {
+    name: f.mealName.value,
+    servings: num(f.servings.value),
+    kcal: num(f.kcal.value),
+    protein: num(f.protein.value) ?? 0,
+    perServing: f.basis.value === 'serving',
+    cookedG: num(f.cookedG.value),
+    nutrients: Object.fromEntries(NUTRIENTS.map(n => [n.key, num(f[`m_${n.key}`].value)])),
+  };
+}
+
+function updateMealPreview() {
+  const meal = manualMeal(readMealForm(), state.day, '');
+  $('#mealPreview').textContent = meal.error
+    ? ''
+    : `= ${meal.batch.servings} servings of ${r0((meal.kcal100 * meal.servingG) / 100)} kcal and ${r1((meal.protein100 * meal.servingG) / 100)} g protein; ${r0(meal.batch.totalKcal)} kcal in all.`
+      + (meal.batch.cookedG ? ` One serving is ${r0(meal.servingG)} g.` : ' Log it in servings (no weight given).');
+}
+
+async function saveManualMeal() {
+  const input = readMealForm();
+  const food = await saveMealFood(label => manualMeal(input, state.day, label), state.day);
+  if (food.error) {
+    toast({ name: 'Give the meal a name', servings: 'How many servings does it make?', kcal: 'Enter its calories' }[food.error]);
+    return false;
+  }
+  await refresh();
+  sayMealSaved(food);
   return true;
 }
 
@@ -697,9 +760,12 @@ function openFoodDialog(food = null, { prefillName = '', fromPending = false } =
     const b = food.batch;
     $('#foodBatchInfo').hidden = !b;
     if (b) {
-      $('#foodBatchInfo').textContent = `Meal-prep batch from ${shortDate(b.day)}: ${b.ingredients.map(i => `${r0(i.grams)} g ${i.name}`).join(', ')}. `
-        + (b.cookedG ? `${r0(b.cookedG)} g cooked` : `${r0(b.rawG)} g raw (not weighed after cooking, so log it in servings)`)
-        + (b.servings ? `, ${b.servings} servings.` : '.') + ` Now: ${leftLabel(food)}.`;
+      $('#foodBatchInfo').textContent = (b.manual
+        ? `Meal entered by hand on ${shortDate(b.day)}: ${b.servings} servings, ${r0(b.totalKcal)} kcal in all`
+          + (b.cookedG ? `, ${r0(b.cookedG)} g cooked.` : ' (no weight, so log it in servings).')
+        : `Meal-prep batch from ${shortDate(b.day)}: ${b.ingredients.map(i => `${r0(i.grams)} g ${i.name}`).join(', ')}. `
+          + (b.cookedG ? `${r0(b.cookedG)} g cooked` : `${r0(b.rawG)} g raw (not weighed after cooking, so log it in servings)`)
+          + (b.servings ? `, ${b.servings} servings.` : '.')) + ` Now: ${leftLabel(food)}.`;
       const l = batchLeft(food);
       $('#finishMealBtn').hidden = l.finished && !l.byHand;     // all eaten: delete a portion to reopen it
       $('#finishMealBtn').textContent = l.byHand ? 'Not finished' : 'Mark finished';
@@ -812,8 +878,10 @@ function toast(text) {
 // ---------- events ----------
 // one input per optional nutrient, built from the list in nutrients.js
 function buildNutrientInputs() {
-  $('#nutrientFields').innerHTML = NUTRIENTS.map(n =>
-    `<label>${esc(n.label)} (${n.unit}) <input name="n_${n.key}" type="number" inputmode="decimal" step="any" min="0"></label>`).join('');
+  const inputs = prefix => NUTRIENTS.map(n =>
+    `<label>${esc(n.label)} (${n.unit}) <input name="${prefix}${n.key}" type="number" inputmode="decimal" step="any" min="0"></label>`).join('');
+  $('#nutrientFields').innerHTML = inputs('n_');
+  $('#mealNutrientFields').innerHTML = inputs('m_');
 }
 
 function bindUI() {
@@ -922,6 +990,13 @@ function bindUI() {
   });
   // meals tab
   $('#mealsStartBtn').addEventListener('click', () => openBatchDialog('start'));
+  $('#manualMealBtn').addEventListener('click', openMealDialog);
+  $('#mealForm').addEventListener('input', updateMealPreview);
+  $('#mealForm').addEventListener('submit', async e => {
+    if (e.submitter?.value !== 'save') return;
+    e.preventDefault();
+    if (await saveManualMeal()) $('#mealDlg').close();
+  });
   $('#mealsCooking').addEventListener('click', () => document.querySelector('.tabs [data-view="today"]').click());
   for (const list of ['#readyMeals', '#finishedList']) {
     $(list).addEventListener('click', e => {

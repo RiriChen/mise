@@ -257,3 +257,24 @@ test('batch leftovers', async () => {
   assert.equal(isFinishedBatch({ ...unweighed, batch: { ...unweighed.batch, finishedAt: 1 } }), true);  // marked by hand
   assert.equal(isFinishedBatch({ name: 'Egg' }), false);                // not a batch
 });
+
+test('meals entered by hand (cooked without logging ingredients)', async () => {
+  const { manualMeal, batchLeft } = await import('../js/batch.js');
+  // per serving, no weight: servings only
+  const chili = manualMeal({ name: 'chili', servings: 4, kcal: 650, protein: 40, nutrients: { fat: 25, fiber: '' } }, '2026-11-30', 'Nov 30');
+  assert.equal(chili.name, 'Chili (Nov 30)');
+  assert.equal(Math.round((chili.kcal100 * chili.servingG) / 100), 650);
+  assert.equal(Math.round((chili.nutrients100.fat * chili.servingG) / 100), 25);
+  assert.equal(chili.nutrients100.fiber, undefined);                    // blank stays unknown
+  assert.equal(chili.batch.cookedG, null);
+  assert.equal(batchLeft(chili).leftServings, 4);
+  assert.equal(chili.batch.totalKcal, 2600);
+  // whole-batch totals with a cooked weight: grams work
+  const curry = manualMeal({ name: 'curry', servings: 3, kcal: 2100, protein: 150, perServing: false, cookedG: 1500 }, '2026-11-30', 'Nov 30');
+  assert.equal(curry.kcal100, 140);
+  assert.equal(curry.servingG, 500);
+  assert.equal(Math.round((curry.kcal100 * curry.servingG) / 100), 700);
+  assert.deepEqual(manualMeal({ name: '', servings: 2, kcal: 1 }, 'd', 'd'), { error: 'name' });
+  assert.deepEqual(manualMeal({ name: 'x', servings: 0, kcal: 1 }, 'd', 'd'), { error: 'servings' });
+  assert.deepEqual(manualMeal({ name: 'x', servings: 2, kcal: null }, 'd', 'd'), { error: 'kcal' });
+});

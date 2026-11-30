@@ -68,6 +68,49 @@ export function finishBatch(batch, { servings = null, cookedG = null }, dateLabe
   };
 }
 
+/**
+ * A meal entered by hand, for when you cooked without logging the ingredients.
+ * @param name, servings          required
+ * @param kcal, protein           required; per serving, or for the whole batch when perServing is false
+ * @param nutrients               optional { fat, carbs, ... } on the same basis
+ * @param cookedG                 optional weight of the finished dish: lets portions be logged in grams
+ * @returns food object, or { error: 'name' | 'servings' | 'kcal' }
+ *
+ * Without a weight, the values are stored against a nominal 100 g per serving, and like an
+ * unweighed batch it can only be logged in servings (the 100 g never shows).
+ */
+export function manualMeal({ name, servings, kcal, protein = 0, nutrients = {}, perServing = true, cookedG = null }, day, dateLabel) {
+  if (!String(name || '').trim()) return { error: 'name' };
+  if (!(servings > 0)) return { error: 'servings' };
+  if (kcal == null || !(kcal >= 0)) return { error: 'kcal' };
+  const times = perServing ? servings : 1;                 // → whole-batch totals
+  const weighed = cookedG > 0;
+  const basisG = weighed ? cookedG : servings * 100;
+  const per100 = v => r2(((v * times) / basisG) * 100);
+  const n100 = Object.fromEntries(Object.entries(nutrients).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, per100(Number(v))]));
+  return {
+    name: `${titleCase(String(name).trim())} (${dateLabel})`,
+    aliases: [String(name).trim().toLowerCase()],
+    kcal100: per100(kcal),
+    protein100: per100(protein || 0),
+    ...(Object.keys(n100).length && { nutrients100: n100 }),
+    servingG: r1(basisG / servings),
+    servingName: 'serving',
+    source: 'batch',
+    useCount: 0,
+    batch: {
+      day,
+      servings,
+      cookedG: weighed ? cookedG : null,
+      rawG: weighed ? null : basisG,       // nominal when not weighed, so leftovers still count down
+      totalKcal: r1(kcal * times),
+      totalProtein: r1((protein || 0) * times),
+      ingredients: [],
+      manual: true,
+    },
+  };
+}
+
 function titleCase(s) { return s.replace(/\b\w/g, c => c.toUpperCase()); }
 
 // ---------- leftovers ----------
