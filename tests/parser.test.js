@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { parse, wordsToNumbers, normalize } from '../js/parser.js';
 import { matchFood } from '../js/match.js';
 import { SEED_FOODS } from '../js/foods-seed.js';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 const one = (text, opts) => parse(text, opts)[0];
 
@@ -117,4 +119,13 @@ test('weights said in two parts', () => {
   assert.deepEqual(parse('1 lb 4 oz beef and 2 eggs').map(x => x.grams ?? x.servings), [567, 2]);
   // two separate foods are not merged
   assert.deepEqual(parse('200 g chicken and 4 oz salmon').map(x => x.grams), [200, 113.4]);
+});
+
+test('version.js is valid and matches package.json', () => {
+  const ctx = { self: {} };
+  vm.runInNewContext(readFileSync(new URL('../version.js', import.meta.url), 'utf8'), ctx);
+  const { version, date } = ctx.self.MISE_VERSION;
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.match(date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
 });

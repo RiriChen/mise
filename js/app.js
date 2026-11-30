@@ -50,9 +50,35 @@ async function init() {
   navigator.storage?.persist?.().catch(() => {});
   await refresh();
   bindUI();
+  showVersion();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // A new service worker takes over as soon as it installs (skipWaiting), but this page
+    // is still running the old code until it reloads, so offer the reload.
+    const hadController = !!navigator.serviceWorker.controller;   // false on the very first visit
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) $('#updateBar').hidden = false;
+    });
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+}
+
+// ---------- version / updates ----------
+const APP_VERSION = globalThis.MISE_VERSION ?? { version: '?', date: '' };
+
+function showVersion() {
+  $('#appVersion').textContent = APP_VERSION.version;
+  $('#appVersionDate').textContent = APP_VERSION.date
+    ? `· updated ${new Date(`${APP_VERSION.date}T12:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`
+    : '';
+}
+
+async function checkForUpdate() {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (!reg) return toast('Updates work once the app is installed from the web');
+  toast('Checking…');
+  try { await reg.update(); } catch { return toast('Couldn’t reach the server. Are you offline?'); }
+  if (reg.installing || reg.waiting) toast('Downloading the new version…');
+  else toast(`You’re on the latest version (${APP_VERSION.version})`);
 }
 
 async function refresh() {
@@ -493,6 +519,9 @@ function bindUI() {
     renderTotals();
     toast('Settings saved');
   });
+
+  $('#updateBtn').addEventListener('click', checkForUpdate);
+  $('#reloadBtn').addEventListener('click', () => location.reload());
 
   $('#exportBtn').addEventListener('click', async () => {
     const data = await db.exportAll();

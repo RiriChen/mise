@@ -1,8 +1,10 @@
 // sw.js — service worker: caches the app so it opens instantly and works offline.
-// Bump VERSION whenever you change files, so phones pick up the new code.
-const VERSION = 'mise-v2';
+// The cache is named after the version in version.js: bump it there whenever you change
+// files, so phones pick up the new code (Chrome re-checks imported scripts for changes too).
+importScripts('version.js');
+const VERSION = `mise-${self.MISE_VERSION.version}`;
 const SHELL = [
-  './', 'index.html', 'styles.css', 'manifest.webmanifest',
+  './', 'index.html', 'version.js', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/parser.js', 'js/match.js', 'js/usda.js', 'js/voice.js', 'js/foods-seed.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

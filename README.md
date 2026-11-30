@@ -50,6 +50,7 @@ The USDA key is saved on your phone only. Never commit it to the repo.
 | `js/voice.js` | Web Speech API for recognition and text-to-speech, plus auto-restart and a pause-while-speaking guard. |
 | `js/app.js` | The glue: state, rendering, events, undo/amend, wake lock. |
 | `sw.js` + `manifest.webmanifest` | What makes it installable and lets it work offline. |
+| `version.js` | The app version, shown in **Settings → About**. Bump it with every push so phones download the new code. |
 
 **Key design choice: avoid AI calls.** Your phrasing is predictable, so a rule-based parser handles it for free, instantly, and offline. Your own food database answers almost every lookup, and USDA is only called the first time you use a new food. An LLM would only be useful later, as a fallback for odd phrasing.
 

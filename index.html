@@ -9,6 +9,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
+  <script src="version.js"></script>
 </head>
 <body>
   <header class="top">
@@ -96,6 +97,15 @@
         </div>
       </div>
 
+      <div class="card form about">
+        <h2>About</h2>
+        <p><b>Mise <span id="appVersion"></span></b> <span class="hint" id="appVersionDate"></span></p>
+        <div class="row">
+          <button class="btn" id="updateBtn" type="button">Check for updates</button>
+          <a class="btn" href="https://github.com/RiriChen/mise/commits/main" target="_blank" rel="noopener">What’s changed</a>
+        </div>
+      </div>
+
       <div class="card form">
         <h2>Voice commands</h2>
         <ul class="cmds">
@@ -109,6 +119,11 @@
       </div>
     </section>
   </main>
+
+  <div class="update-bar" id="updateBar" hidden>
+    <span>A new version of Mise is ready.</span>
+    <button class="btn primary" id="reloadBtn" type="button">Reload</button>
+  </div>
 
   <nav class="tabs" aria-label="Sections">
     <button data-view="today" class="active" type="button">Today</button>
