@@ -58,7 +58,8 @@ async function init() {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (hadController) $('#updateBar').hidden = false;
     });
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // updateViaCache 'none': check sw.js AND version.js against the server, not the 10-minute HTTP cache
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   }
 }
 

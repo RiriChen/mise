@@ -34,7 +34,7 @@ Each phrase, typed or spoken, goes through this path:
 
 ## Gotchas
 
-- **`sw.js` serves app files cache-first.** After changing any shipped file, bump `version` (and `date`) in `version.js`, using 1.0.x steps for small changes, or installed phones keep the old code. That file is the single version source: `sw.js` names its cache after it, and Settings → About displays it. `package.json` must carry the same version, and a test checks this. Add new files to the `SHELL` list in `sw.js` too.
+- **`sw.js` serves app files cache-first.** After changing any shipped file, bump `version` (and `date`) in `version.js`, using 1.0.x steps for small changes, or installed phones keep the old code. That file is the single version source: `sw.js` names its cache after it, and Settings → About displays it. `package.json` must carry the same version, and a test checks this. Add new files to the `SHELL` list in `sw.js` too. The install step must fetch with `cache: 'reload'`: GitHub Pages sends `max-age=600`, so a plain `addAll` can cache the previous version's files under the new version's name.
 - The USDA API key is entered in Settings and stored in IndexedDB. Never hardcode it or commit it.
 - `skills/` is a separate cloned git repo (Anthropic's skills collection). It isn't part of the app. Ignore it unless asked.
 - `*:Zone.Identifier` files are Windows download metadata. They aren't source files.
