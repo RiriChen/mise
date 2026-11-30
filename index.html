@@ -24,12 +24,15 @@
 </head>
 <body>
   <header class="top">
-    <button class="icon-btn" id="prevDay" aria-label="Previous day">‹</button>
-    <button class="day" id="dayBtn" type="button" aria-label="Open calendar">
-      <strong id="dayLabel">Today</strong>
-      <span id="dayDate"></span>
-    </button>
-    <button class="icon-btn" id="nextDay" aria-label="Next day">›</button>
+    <div class="daynav" id="dayNav">
+      <button class="icon-btn" id="prevDay" aria-label="Previous day">‹</button>
+      <button class="day" id="dayBtn" type="button" aria-label="Open calendar">
+        <strong id="dayLabel">Today</strong>
+        <span id="dayDate"></span>
+      </button>
+      <button class="icon-btn" id="nextDay" aria-label="Next day">›</button>
+    </div>
+    <h1 class="view-title" id="viewTitle" hidden></h1>
   </header>
 
   <main>
@@ -62,10 +65,12 @@
         </button>
       </form>
 
-      <button id="cookBtn" class="cook" type="button">
-        <span class="dot"></span><span id="cookLabel">Start cooking mode</span>
-      </button>
-      <button id="batchBtn" class="cook" type="button">Start a meal-prep batch</button>
+      <div class="actions">
+        <button id="cookBtn" class="cook" type="button">
+          <span class="dot"></span><span id="cookLabel">Cooking mode</span>
+        </button>
+        <button id="batchBtn" class="cook" type="button">Meal prep</button>
+      </div>
       <p id="status" class="status" aria-live="polite"></p>
 
       <div id="batchCard" class="card batch" hidden>
@@ -82,7 +87,7 @@
 
       <div id="pending" class="card pending" hidden></div>
 
-      <h2 class="section-h">Logged <span id="entryCount"></span></h2>
+      <h2 class="section-h">Logged <span class="count" id="entryCount"></span></h2>
       <ul id="entries" class="entries"></ul>
       <p id="emptyEntries" class="empty">Nothing logged yet. Try typing <em>200 g chicken breast</em> or tap the mic.</p>
     </section>
@@ -93,12 +98,14 @@
         <h3>Cooking now</h3>
         <span class="hint" id="mealsCookingText"></span>
       </button>
-      <button id="mealsStartBtn" class="cook" type="button">Start a meal-prep batch</button>
-      <button id="manualMealBtn" class="cook" type="button">Add a meal by hand</button>
+      <div class="actions">
+        <button id="mealsStartBtn" class="cook" type="button">Start a batch</button>
+        <button id="manualMealBtn" class="cook" type="button">Add by hand</button>
+      </div>
 
       <h2 class="section-h">Ready to eat</h2>
       <ul id="readyMeals" class="foods"></ul>
-      <p id="noMeals" class="empty">No meals ready. Start a batch, log the ingredients, then say <em>done, makes 3 servings</em>.</p>
+      <p id="noMeals" class="empty">Nothing ready. Start a batch, log what goes in, then say <em>done, makes 3 servings</em>.</p>
 
       <details id="finishedMeals" class="more finished" hidden>
         <summary>Finished (<span id="finishedCount">0</span>)</summary>
@@ -129,79 +136,78 @@
         <input id="foodSearch" type="search" placeholder="Search your foods" aria-label="Search foods">
         <button class="btn primary" id="addFoodBtn" type="button">Add food</button>
       </div>
-      <p class="hint">Your ingredients and packaged foods. Logging matches these names and aliases first, so no API calls are needed. Values are per 100 g. Meal-prep batches are in Meals.</p>
+      <p class="hint">Ingredients and packaged foods, per 100 g. Cooked meals are in Meals.</p>
       <ul id="foodList" class="foods"></ul>
     </section>
 
-    <!-- SETTINGS -->
+    <!-- SETTINGS: grouped like a phone's settings; each change saves itself -->
     <section id="view-settings" class="view">
-      <div class="card form" id="themeCard">
-        <h2>Appearance</h2>
-        <div class="segmented" role="radiogroup" aria-label="Theme">
-          <label><input type="radio" name="theme" value="system"> System</label>
-          <label><input type="radio" name="theme" value="light"> Light</label>
-          <label><input type="radio" name="theme" value="dark"> Dark</label>
+      <form id="settingsForm" autocomplete="off">
+        <h2 class="group-h">Daily targets</h2>
+        <div class="group">
+          <label class="setting"><span class="name">Calories</span>
+            <input name="kcal" type="number" inputmode="numeric" min="0" step="10"><span class="unit">kcal</span></label>
+          <label class="setting"><span class="name">Protein</span>
+            <input name="protein" type="number" inputmode="numeric" min="0" step="1"><span class="unit">g</span></label>
         </div>
-        <p class="hint">System follows your phone’s setting. Saved on this device only.</p>
-      </div>
 
-      <div class="card form" id="syncCard">
-        <h2>Sync</h2>
-        <p class="hint" id="syncText"></p>
-        <div class="row">
-          <button class="btn primary" id="signInBtn" type="button" hidden>Sign in with Google</button>
-          <button class="btn" id="signOutBtn" type="button" hidden>Sign out</button>
+        <h2 class="group-h">Voice</h2>
+        <div class="group">
+          <label class="setting"><span class="name">Speak confirmations<small>Reads back what was logged</small></span>
+            <input name="speak" type="checkbox" role="switch"></label>
+          <label class="setting"><span class="name">Keep screen on<small>While cooking mode is listening</small></span>
+            <input name="wakeLock" type="checkbox" role="switch"></label>
+          <button class="setting link" id="helpBtn" type="button"><span class="name">What you can say</span><span class="chev" aria-hidden="true">›</span></button>
         </div>
-      </div>
 
-      <form id="settingsForm" class="card form">
-        <h2>Daily targets</h2>
-        <label>Calories <input name="kcal" type="number" inputmode="numeric" min="0" step="10"></label>
-        <label>Protein (g) <input name="protein" type="number" inputmode="numeric" min="0" step="1"></label>
-        <h2>Voice</h2>
-        <label class="check"><input name="speak" type="checkbox"> Speak confirmations</label>
-        <label class="check"><input name="wakeLock" type="checkbox"> Keep screen on in cooking mode</label>
-        <h2>USDA lookup</h2>
-        <label>API key
-          <span class="secret">
-            <input name="usdaKey" class="masked" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free key">
-            <button class="btn" id="toggleKeyBtn" type="button" aria-pressed="false">Show</button>
-          </span>
-        </label>
-        <p class="hint">Get one free at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov/api-key-signup</a>. Stored on this device, and in your private account when you’re signed in to sync. Only used when a food isn’t in your database.</p>
-        <button class="btn primary" type="submit">Save settings</button>
+        <h2 class="group-h">Appearance</h2>
+        <div class="group pad" id="themeCard">
+          <div class="segmented" role="radiogroup" aria-label="Theme">
+            <label><input type="radio" name="theme" value="system"> System</label>
+            <label><input type="radio" name="theme" value="light"> Light</label>
+            <label><input type="radio" name="theme" value="dark"> Dark</label>
+          </div>
+          <p class="hint">System follows your phone. Saved on this device only.</p>
+        </div>
+
+        <h2 class="group-h">Sync</h2>
+        <div class="group pad" id="syncCard">
+          <p class="hint" id="syncText"></p>
+          <div class="row">
+            <button class="btn primary" id="signInBtn" type="button" hidden>Sign in with Google</button>
+            <button class="btn" id="signOutBtn" type="button" hidden>Sign out</button>
+          </div>
+        </div>
+
+        <h2 class="group-h">Food lookup</h2>
+        <div class="group pad">
+          <label class="field">USDA API key
+            <span class="secret">
+              <input name="usdaKey" class="masked" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free key">
+              <button class="btn" id="toggleKeyBtn" type="button" aria-pressed="false">Show</button>
+            </span>
+          </label>
+          <p class="hint">Used only when a food isn’t in your list. Get a free key at <a href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noopener">fdc.nal.usda.gov</a>.</p>
+        </div>
+
+        <h2 class="group-h">Backup</h2>
+        <div class="group pad">
+          <p class="hint">Download everything as a file, or restore from one.</p>
+          <div class="row">
+            <button class="btn" id="exportBtn" type="button">Export</button>
+            <label class="btn file">Import<input id="importInput" type="file" accept="application/json,.json" hidden></label>
+          </div>
+        </div>
+
+        <h2 class="group-h">About</h2>
+        <div class="group pad about">
+          <p><b>Mise <span id="appVersion"></span></b> <span class="hint" id="appVersionDate"></span></p>
+          <div class="row">
+            <button class="btn" id="updateBtn" type="button">Check for updates</button>
+            <a class="btn" href="https://github.com/RiriChen/mise/commits/main" target="_blank" rel="noopener">What’s changed</a>
+          </div>
+        </div>
       </form>
-
-      <div class="card form">
-        <h2>Backup</h2>
-        <p class="hint">Your data lives in this browser. Export a backup now and then.</p>
-        <div class="row">
-          <button class="btn" id="exportBtn" type="button">Export JSON</button>
-          <label class="btn file">Import JSON<input id="importInput" type="file" accept="application/json,.json" hidden></label>
-        </div>
-      </div>
-
-      <div class="card form about">
-        <h2>About</h2>
-        <p><b>Mise <span id="appVersion"></span></b> <span class="hint" id="appVersionDate"></span></p>
-        <div class="row">
-          <button class="btn" id="updateBtn" type="button">Check for updates</button>
-          <a class="btn" href="https://github.com/RiriChen/mise/commits/main" target="_blank" rel="noopener">What’s changed</a>
-        </div>
-      </div>
-
-      <div class="card form">
-        <h2>Voice commands</h2>
-        <ul class="cmds">
-          <li><b>200 grams chicken breast</b> · <b>chicken 182 g</b> · <b>4 oz salmon</b></li>
-          <li><b>half a pound of beef</b> · <b>1 lb 4 oz ground beef</b> · <b>1.2 kg potatoes</b></li>
-          <li><b>2 eggs and a banana</b> — counts use the food’s serving size</li>
-          <li><b>change that to 180</b> — fixes the last item</li>
-          <li><b>start a batch called chili</b> → log ingredients → <b>done, makes 3 servings</b> (add <b>1450 g</b> if you weighed it) · <b>1 serving chili</b> any day · <b>cancel batch</b></li>
-          <li><b>undo</b> · <b>what’s my total</b> · <b>done cooking</b></li>
-        </ul>
-        <p class="hint">In cooking mode, only phrases with a number are logged, so normal talk is ignored.</p>
-      </div>
     </section>
   </main>
 
@@ -223,6 +229,24 @@
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
         <button class="btn primary" value="save">Save</button>
       </div>
+    </form>
+  </dialog>
+
+  <!-- What you can say -->
+  <dialog id="helpDlg">
+    <form method="dialog" class="form">
+      <h2>What you can say</h2>
+      <ul class="cmds">
+        <li><b>200 grams chicken breast</b>, <b>chicken 182 g</b>, <b>4 oz salmon</b></li>
+        <li><b>half a pound of beef</b>, <b>1 lb 4 oz ground beef</b>, <b>1.2 kg potatoes</b></li>
+        <li><b>2 eggs and a banana</b>: counts use the food’s serving size</li>
+        <li><b>change that to 180</b> fixes the last item; <b>undo</b> removes it</li>
+        <li><b>start a batch called chili</b>, log what goes in, then <b>done, makes 3 servings</b> (add <b>1450 g</b> if you weighed it)</li>
+        <li><b>1 serving chili</b> on any day; <b>cancel batch</b> throws a batch away</li>
+        <li><b>what’s my total</b>, <b>done cooking</b></li>
+      </ul>
+      <p class="hint">In cooking mode, only phrases with a number are logged, so normal talk is ignored.</p>
+      <div class="row end"><span class="grow"></span><button class="btn primary" value="close">Done</button></div>
     </form>
   </dialog>
 
@@ -278,11 +302,11 @@
   </div>
 
   <nav class="tabs" aria-label="Sections">
-    <button data-view="today" class="active" type="button">Today</button>
-    <button data-view="meals" type="button">Meals</button>
-    <button data-view="calendar" type="button">Calendar</button>
-    <button data-view="foods" type="button">Foods</button>
-    <button data-view="settings" type="button">Settings</button>
+    <button data-view="today" class="active" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l3.5-4.5"/><path d="M3 19h18"/></svg><span>Today</span></button>
+    <button data-view="meals" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v3a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6z"/><path d="M2 11h20"/><path d="M9 7c0-1.2 1-1.6 1-3M14 7c0-1.2 1-1.6 1-3"/></svg><span>Meals</span></button>
+    <button data-view="calendar" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Calendar</span></button>
+    <button data-view="foods" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7c-2.5-1.6-7-1-7 4.5C5 16 8 20 10 20c1 0 1.3-.5 2-.5s1 .5 2 .5c2 0 5-4 5-8.5C19 6 14.5 5.4 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/></svg><span>Foods</span></button>
+    <button data-view="settings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></button>
   </nav>
 
   <!-- Add / edit food -->

@@ -274,7 +274,7 @@ function renderEntries() {
       <button class="x" data-del="${e.id}" aria-label="Delete ${esc(e.name)}">×</button>
     </li>`).join('');
   $('#emptyEntries').hidden = state.entries.length > 0;
-  $('#entryCount').textContent = state.entries.length ? `· ${state.entries.length}` : '';
+  $('#entryCount').textContent = state.entries.length || '';
 }
 
 function renderPending() {
@@ -294,13 +294,16 @@ function renderPending() {
     <ul class="usda-list" id="usdaList"></ul>`;
 }
 
+// where a food came from, in words people use ('seed' is how the code says starter)
+const SOURCE_TAGS = { seed: 'Starter', usda: 'USDA', label: 'Yours' };
+
 function renderFoods() {
   const q = $('#foodSearch').value.trim();
   const ingredients = state.foods.filter(f => !f.batch);           // batches live in the Meals tab
   const foods = q ? rankFoods(q, ingredients).map(r => r.food) : [...ingredients].sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || a.name.localeCompare(b.name));
   $('#foodList').innerHTML = foods.map(f => `
     <li data-food="${f.id}">
-      <div class="what">${esc(f.name)}<span class="tag">${esc(f.source)}</span>
+      <div class="what">${esc(f.name)}${SOURCE_TAGS[f.source] ? `<span class="tag">${SOURCE_TAGS[f.source]}</span>` : ''}
         <small>${f.aliases?.length ? esc(f.aliases.join(', ')) : 'no aliases'}${f.servingG ? ` · 1 ${esc(f.servingName || 'serving')} = ${r1(f.servingG)} g` : ''}</small></div>
       <div class="nums">${r0(f.kcal100)} kcal<span class="p">${r1(f.protein100)} g</span></div>
     </li>`).join('') || `<p class="empty">No foods match “${esc(q)}”.</p>`;
@@ -719,6 +722,7 @@ function renderMeals() {
 
 // ---------- calendar ----------
 let currentView = 'today';
+const VIEW_TITLES = { meals: 'Meals', calendar: 'Calendar', foods: 'Foods', settings: 'Settings' };
 const cal = { y: 0, m: 0 };   // month shown
 let calRequest = 0;
 
@@ -726,6 +730,10 @@ function showView(view) {
   currentView = view;
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x.dataset.view === view));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${view}`));
+  // the day arrows only mean something on Today; other tabs get a plain title
+  $('#dayNav').hidden = view !== 'today';
+  $('#viewTitle').hidden = view === 'today';
+  $('#viewTitle').textContent = VIEW_TITLES[view] ?? '';
   if (view === 'settings') fillSettings();
   if (view === 'calendar') renderCalendar();
   window.scrollTo(0, 0);
@@ -922,7 +930,7 @@ async function startCooking() {
   state.cooking = true;
   voice.startCooking();
   $('#cookBtn').classList.add('on');
-  $('#cookLabel').textContent = 'Listening — say “done cooking” to stop';
+  $('#cookLabel').textContent = 'Listening. Say “done cooking” to stop';
   if (state.settings.wakeLock && 'wakeLock' in navigator) {
     try { state.wakeLock = await navigator.wakeLock.request('screen'); } catch {}
   }
@@ -934,7 +942,7 @@ function stopCooking() {
   state.cooking = false;
   voice?.stop();
   $('#cookBtn').classList.remove('on');
-  $('#cookLabel').textContent = 'Start cooking mode';
+  $('#cookLabel').textContent = 'Cooking mode';
   state.wakeLock?.release().catch(() => {});
   state.wakeLock = null;
   status('');
@@ -1116,9 +1124,12 @@ function bindUI() {
   });
 
   // settings
-  $('#settingsForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const f = e.target;
+  // settings save themselves as you change them (no Save button)
+  const SETTING_FIELDS = new Set(['kcal', 'protein', 'speak', 'wakeLock', 'usdaKey']);
+  $('#settingsForm').addEventListener('submit', e => e.preventDefault());   // Enter in a field
+  $('#settingsForm').addEventListener('change', async e => {
+    if (!SETTING_FIELDS.has(e.target.name)) return;                         // theme, file import: handled elsewhere
+    const f = e.currentTarget;
     state.settings = {
       ...state.settings,
       kcal: Number(f.kcal.value) || DEFAULT_SETTINGS.kcal,
@@ -1128,9 +1139,12 @@ function bindUI() {
       usdaKey: f.usdaKey.value.trim(),
     };
     await db.setKV('settings', state.settings);
+    if (e.target.type === 'number' && !Number(e.target.value)) fillSettings();   // blank → back to the default
     renderTotals();
-    toast('Settings saved');
+    toast('Saved');
   });
+
+  $('#helpBtn').addEventListener('click', () => $('#helpDlg').showModal());
 
   $('#signInBtn').addEventListener('click', () => signIn().catch(err => {
     console.error(err);

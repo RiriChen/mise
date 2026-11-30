@@ -34,7 +34,9 @@ a { color: var(--accent); }
 [hidden] { display: none !important; }
 
 /* header */
-.top { display: flex; align-items: center; justify-content: space-between; max-width: 640px; margin: 0 auto; padding: 10px 12px 6px; }
+.top { max-width: 640px; margin: 0 auto; padding: 10px 12px 6px; min-height: 64px; display: flex; align-items: center; }
+.daynav { flex: 1; display: flex; align-items: center; justify-content: space-between; }
+.view-title { margin: 0; padding: 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
 .day { text-align: center; display: grid; line-height: 1.2; background: none; border: 0; padding: 4px 12px; border-radius: 12px; cursor: pointer; }
 .day:hover { background: var(--panel); }
 .day span { color: var(--muted); font-size: 13px; }
@@ -67,6 +69,9 @@ a { color: var(--accent); }
 .mic.on { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 25%, transparent); } }
 
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.actions .cook { flex: 1 1 0; margin: 0; padding: 0 12px; white-space: nowrap; }
+.actions .cook.on { flex-basis: 100%; }      /* listening: the cooking button takes the row */
 .cook { margin-top: 10px; width: 100%; min-height: 48px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: center; gap: 10px; cursor: pointer; font-weight: 600; }
 .cook .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
 .cook.on { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -137,7 +142,10 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 
 /* bottom tabs */
 .tabs { position: fixed; inset: auto 0 0 0; display: flex; background: var(--panel); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
-.tabs button { flex: 1; height: 60px; border: 0; background: none; color: var(--muted); font-weight: 600; cursor: pointer; }
+.tabs button { flex: 1; height: 62px; border: 0; background: none; color: var(--muted); font-weight: 600; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 2px; }
+.tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tabs span { font-size: 12px; line-height: 1; }
 .tabs button.active { color: var(--accent); box-shadow: inset 0 3px 0 var(--accent); }
 
 .toast { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); background: #0d0e10; color: #f2f3f5; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; max-width: calc(100vw - 32px); z-index: 10; }
@@ -179,7 +187,6 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .cal-legend { margin-top: 12px; }
 .cal-legend .cal-p { position: static; }
 .cal-bar.demo { display: inline-block; width: 24px; vertical-align: middle; }
-.tabs button { font-size: 14px; padding: 0 2px; }   /* five tabs fit a 360px phone */
 
 /* segmented control (Appearance) */
 .segmented { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
@@ -189,3 +196,39 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .segmented label:has(input:checked) { background: var(--accent); color: #fff; }
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
 .segmented label { min-height: 44px; line-height: 44px; }
+
+/* section headings: a count rides along as a small number, not a dotted suffix */
+.section-h .count { margin-left: 6px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; }
+.section-h .count:empty { display: none; }
+
+/* settings: grouped rows like a phone's settings screen; headings sit outside the panels */
+.group-h { font-size: 14px; font-weight: 600; color: var(--muted); margin: 24px 4px 8px; }
+#settingsForm > .group-h:first-child { margin-top: 4px; }
+.group { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.group.pad { padding: 14px 16px; }
+.group .hint { margin: 8px 0 0; }
+.group .row { margin-top: 12px; }
+.group.pad > .hint:first-child { margin-top: 0; }
+.setting { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; margin: 0; cursor: pointer; }
+.group .setting + .setting { border-top: 1px solid var(--line); }   /* also above the link row, whose button reset clears borders */
+.setting .name { flex: 1; font-size: 16px; color: var(--ink); }
+.setting .name small { display: block; font-size: 13px; color: var(--muted); }
+.setting input[type=number] { width: 96px; height: 40px; padding: 0 10px; text-align: right; font-size: 16px; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); }
+.setting .unit { width: 28px; color: var(--muted); font-size: 14px; }
+.setting.link { width: 100%; border-width: 0; border-style: solid; border-color: var(--line); background: none; text-align: left; font: inherit; color: inherit; }
+.setting .chev { color: var(--muted); font-size: 22px; line-height: 1; }
+.field { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+.field input[type=text] { height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font-size: 16px; }
+.group input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.segmented { margin-bottom: 0; }
+
+/* on/off switches */
+input[type=checkbox][role=switch] { appearance: none; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 99px; background: var(--line);
+  position: relative; cursor: pointer; transition: background .15s; }
+input[type=checkbox][role=switch]::before { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform .15s; }
+input[type=checkbox][role=switch]:checked { background: var(--accent); }
+input[type=checkbox][role=switch]:checked::before { transform: translateX(18px); }
+input[type=checkbox][role=switch]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { input[type=checkbox][role=switch], input[type=checkbox][role=switch]::before { transition: none; } }
