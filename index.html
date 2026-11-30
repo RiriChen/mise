@@ -54,7 +54,20 @@
       <button id="cookBtn" class="cook" type="button">
         <span class="dot"></span><span id="cookLabel">Start cooking mode</span>
       </button>
+      <button id="batchBtn" class="cook" type="button">Start a meal-prep batch</button>
       <p id="status" class="status" aria-live="polite"></p>
+
+      <div id="batchCard" class="card batch" hidden>
+        <h3>Cooking: <span id="batchName"></span></h3>
+        <p class="hint">While this is open, what you log goes into the batch, not today’s totals.</p>
+        <p class="hint" id="batchSummary"></p>
+        <ul id="batchItems" class="entries"></ul>
+        <div class="row">
+          <button class="btn primary" id="finishBatchBtn" type="button">Finish…</button>
+          <button class="btn" id="fromLogBtn" type="button">Add from today’s log</button>
+          <button class="btn danger" id="cancelBatchBtn" type="button">Cancel</button>
+        </div>
+      </div>
 
       <div id="pending" class="card pending" hidden></div>
 
@@ -127,12 +140,48 @@
           <li><b>half a pound of beef</b> · <b>1 lb 4 oz ground beef</b> · <b>1.2 kg potatoes</b></li>
           <li><b>2 eggs and a banana</b> — counts use the food’s serving size</li>
           <li><b>change that to 180</b> — fixes the last item</li>
+          <li><b>start a batch called chili</b> → log ingredients → <b>done, makes 3 servings</b> (add <b>1450 g</b> if you weighed it) · <b>1 serving chili</b> any day · <b>cancel batch</b></li>
           <li><b>undo</b> · <b>what’s my total</b> · <b>done cooking</b></li>
         </ul>
         <p class="hint">In cooking mode, only phrases with a number are logged, so normal talk is ignored.</p>
       </div>
     </section>
   </main>
+
+  <!-- Start / finish a meal-prep batch -->
+  <dialog id="batchDlg">
+    <form id="batchForm" method="dialog" class="form">
+      <h2 id="batchDlgTitle">Start a meal-prep batch</h2>
+      <label>Name <input name="batchName" placeholder="Chicken rice bowls" autocomplete="off"></label>
+      <div id="batchFinishFields">
+        <div class="grid2">
+          <label>Servings <input name="servings" type="number" inputmode="decimal" step="any" min="0" placeholder="3"></label>
+          <label>Cooked weight (g) <input name="cookedG" type="number" inputmode="decimal" step="any" min="0" placeholder="optional"></label>
+        </div>
+        <p class="hint">Weigh the whole finished dish to log uneven portions by grams. Weigh it without the pot.</p>
+        <p class="hint" id="batchPreview"></p>
+      </div>
+      <div class="row end">
+        <span class="grow"></span>
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Move already-logged items into the batch -->
+  <dialog id="moveDlg">
+    <form id="moveForm" method="dialog" class="form">
+      <h2>Move into the batch</h2>
+      <p class="hint">Pick the ingredients you logged before starting the batch. They leave today’s totals.</p>
+      <ul id="moveList" class="move-list"></ul>
+      <div class="row end">
+        <span class="grow"></span>
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Move</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="update-bar" id="updateBar" hidden>
     <span>A new version of Mise is ready.</span>
@@ -164,6 +213,7 @@
         <label>Serving size (g) <input name="servingG" type="number" inputmode="decimal" step="any" min="0"></label>
         <label>Serving name <input name="servingName" placeholder="scoop"></label>
       </div>
+      <p class="hint" id="foodBatchInfo" hidden></p>
       <details id="moreNutrition" class="more">
         <summary>More nutrition (optional)</summary>
         <p class="hint">Same basis as calories above. Leave blank if the label doesn’t say. Kept for later; the log shows calories and protein.</p>

@@ -10,6 +10,8 @@
 //   { type: 'item',  food: 'chicken breast', grams: 200 }            mass given
 //   { type: 'item',  food: 'egg', servings: 2 }                       count / serving given
 //   { type: 'undo' } | { type: 'total' } | { type: 'stop' }
+//   { type: 'batchStart', name } | { type: 'batchCancel' }               meal prep (batch.js)
+//   { type: 'batchDone', servings?, cookedG? }                         "done, makes 3 servings, 1450 g"
 //   { type: 'amend', grams: 227 } | { type: 'amend', servings: 3 }   "change that to half a pound" / "3 servings"
 //   { type: 'amend', qty: 180 }                                       no unit: the app reuses the entry's unit
 
@@ -129,6 +131,22 @@ function stripFiller(s) {
 
 const NUM = '(\\d+(?:\\.\\d+)?)';
 const RE_UNDO = /^(undo|scratch that|delete (that|last|it)|remove (that|last|it)|cancel( that)?|never ?mind)$/;
+// meal-prep batches (see batch.js)
+const RE_BATCH_START = /^(?:start|begin|new|make|making)(?: a| an| new| another)? (?:batch|meal prep|prep batch|recipe)(?: (?:called|named|for|of))?(?: (.+))?$/;
+const RE_BATCH_CANCEL = /^(?:cancel|discard|scrap|delete|throw away)(?: this| that)? (?:batch|meal prep|recipe)$/;
+const RE_BATCH_DONE = /^(?:(?:batch|meal prep|recipe) )?(?:done|finish|finished|complete|completed)\b|^(?:it )?makes\b|^(?:cooked|total|finished) weight\b|^(?:it )?weighs\b/;
+const SERVING_WORDS = '(?:servings?|portions?|meals?|containers?|people)';
+
+/** "done makes 3 servings 1450 g" → { type: 'batchDone', servings: 3, cookedG: 1450 } */
+function batchDone(s) {
+  const out = { type: 'batchDone' };
+  const mass = s.match(new RegExp(`(\\d+(?:\\.\\d+)?) (${UNIT_RE()})\\b`));
+  if (mass) out.cookedG = round1(Number(mass[1]) * MASS_UNITS[mass[2]]);
+  const sv = s.match(new RegExp(`(\\d+(?:\\.\\d+)?) ${SERVING_WORDS}\\b`)) || s.match(/\bmakes (\d+(?:\.\d+)?)\b(?: (\w+))?/);
+  if (sv && !(sv[2] && sv[2] in MASS_UNITS)) out.servings = Number(sv[1]);
+  return out;
+}
+
 const RE_STOP = /^(stop listening|done cooking|stop cooking|im done|that s it|thats it|stop)$/;
 const RE_TOTAL = /\b(total|totals|remaining|left|status|how much|how many|where am i)\b/;
 const RE_AMEND = new RegExp(
@@ -180,8 +198,13 @@ export function parse(text, { strict = false } = {}) {
   const bare = stripFiller(s.replace(/,/g, '')).trim();
   if (!bare) return [];
 
+  const start = normalize(text).replace(/,/g, '').replace(/\s+/g, ' ').trim().match(RE_BATCH_START);
+  if (start) return [{ type: 'batchStart', name: (start[1] || '').trim() }];
+  if (RE_BATCH_CANCEL.test(bare)) return [{ type: 'batchCancel' }];
+
   if (RE_UNDO.test(bare)) return [{ type: 'undo' }];
   if (RE_STOP.test(bare)) return [{ type: 'stop' }];
+  if (RE_BATCH_DONE.test(bare)) return [batchDone(bare)];   // after stop: "done cooking" still stops
   const am = bare.match(RE_AMEND) || s.replace(/,/g, '').trim().match(RE_AMEND);
   if (am) {
     const qty = Number(am[1]), u = am[2];

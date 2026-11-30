@@ -198,3 +198,46 @@ test('every starter food has USDA nutrients that agree with it', async () => {
     assert.ok(Math.abs(est - f.kcal100) / f.kcal100 < 0.2, `${f.name}: ${est} vs ${f.kcal100} kcal`);
   }
 });
+
+test('meal-prep batch commands', () => {
+  assert.deepEqual(one('start a batch'), { type: 'batchStart', name: '' });
+  assert.deepEqual(one('start a batch called chicken rice bowls'), { type: 'batchStart', name: 'chicken rice bowls' });
+  assert.deepEqual(one('make a batch of chili'), { type: 'batchStart', name: 'chili' });
+  assert.deepEqual(one('new meal prep 3 bean chili'), { type: 'batchStart', name: '3 bean chili' });
+  assert.deepEqual(one('done, makes 3 servings'), { type: 'batchDone', servings: 3 });
+  assert.deepEqual(one('done makes three servings and it weighs 1450 grams'), { type: 'batchDone', servings: 3, cookedG: 1450 });
+  assert.deepEqual(one('batch done 1 kg 450 g'), { type: 'batchDone', cookedG: 1450 });
+  assert.deepEqual(one('makes 4'), { type: 'batchDone', servings: 4 });
+  assert.deepEqual(one('done'), { type: 'batchDone' });
+  assert.deepEqual(one('cancel batch'), { type: 'batchCancel' });
+  assert.deepEqual(one('done cooking'), { type: 'stop' });              // still stops cooking mode
+});
+
+test('finishing a batch makes a food you can eat from for days', async () => {
+  const { newBatch, batchTotals, finishBatch } = await import('../js/batch.js');
+  const b = newBatch('chicken rice bowls', '2026-11-30');
+  b.items.push(
+    { name: 'Chicken breast (raw)', grams: 600, kcal: 720, protein: 135, nutrients: { fat: 15.72, carbs: 0 } },
+    { name: 'White rice (dry)', grams: 300, kcal: 1095, protein: 21.4, nutrients: { fat: 1.98, carbs: 240 } },
+    { name: 'Olive oil', grams: 27, kcal: 238.7, protein: 0, nutrients: { carbs: 0 } },   // fat unknown here
+  );
+  const t = batchTotals(b.items);
+  assert.equal(Math.round(t.kcal), 2054);
+  assert.deepEqual(Object.keys(t.nutrients), ['carbs']);                // fat unknown for one ingredient → unknown
+
+  // even split, no weighing: per serving = a third of everything
+  const even = finishBatch(b, { servings: 3 }, 'Nov 30');
+  assert.equal(even.name, 'Chicken Rice Bowls (Nov 30)');
+  assert.deepEqual(even.aliases, ['chicken rice bowls']);
+  assert.equal(Math.round((even.kcal100 * even.servingG) / 100), 685);
+  assert.equal(even.batch.cookedG, null);
+
+  // weighed after cooking: grams of the cooked dish are exact
+  const weighed = finishBatch(b, { servings: 3, cookedG: 1450 }, 'Nov 30');
+  assert.equal(weighed.servingG, 483.3);
+  assert.equal(Math.round((weighed.kcal100 * 480) / 100), 680);         // a 480 g container
+  assert.equal(weighed.nutrients100.carbs, 16.55);
+
+  assert.deepEqual(finishBatch(b, {}, 'Nov 30'), { error: 'amount' });
+  assert.deepEqual(finishBatch(newBatch('x', 'd'), { servings: 2 }, 'd'), { error: 'empty' });
+});

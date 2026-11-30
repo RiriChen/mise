@@ -15,6 +15,7 @@ import { searchUSDA } from './usda.js';
 import { Voice, speak, voiceSupported } from './voice.js';
 import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
 import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
+import { newBatch, batchTotals, finishBatch } from './batch.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,6 +31,7 @@ const state = {
   settings: { ...DEFAULT_SETTINGS },
   undo: [],          // stack of arrays of entry ids (one array per logged phrase)
   pending: [],       // parsed items whose food isn't in the database yet
+  batch: null,       // meal-prep batch being cooked: { name, day, items } (batch.js); kept on this device
   user: null,        // { uid, email } when signed in to sync
   sync: { configured: false, pending: false, offline: false, error: '' },
   cooking: false,
@@ -57,6 +59,7 @@ async function init() {
   await setupSync();
   await fillSeedNutrients();
   await loadSettings();
+  state.batch = (await db.getKV('batch')) || null;
   await refresh();
   bindUI();
   showVersion();
@@ -200,6 +203,7 @@ function render() {
   renderTotals();
   renderEntries();
   renderPending();
+  renderBatch();
   renderFoods();
 }
 
@@ -288,15 +292,32 @@ async function handleText(text, { fromVoice = false, strict = false } = {}) {
     else if (it.type === 'total') sayTotals();
     else if (it.type === 'amend') await amendLast(it);
     else if (it.type === 'stop') stopCooking();
+    else if (it.type === 'batchStart') await startBatch(it.name);
+    else if (it.type === 'batchCancel') await cancelBatch();
+    else if (it.type === 'batchDone') {
+      if (!state.batch) { if (!strict) say('No batch in progress. Say start a batch first.'); }
+      else await finishBatchWith(it);
+    }
   }
   if (items.length) await logItems(items, { fromVoice });
 }
 
+// While a meal-prep batch is open, logged items go into it instead of today's log.
+// Their undo ids are 'batch:<id>' so undo and amend know where to look.
+const BATCH_ID = 'batch:';
+const isBatchId = id => typeof id === 'string' && id.startsWith(BATCH_ID);
+
 async function logItems(items, { fromVoice }) {
-  const batch = [], said = [], missing = [];
+  const batch = [], said = [], missing = [], intoBatch = [];
   for (const item of items) {
     const food = item.foodObj ?? matchFood(item.food, state.foods);
     if (!food) { missing.push(item); continue; }
+    if (food.batch && !food.batch.cookedG && item.grams != null) {
+      // without the cooked weight, its per-100 g values are for raw ingredients: only servings work
+      say(`I only know servings for ${spokenName(food.name)}. Say 1 serving ${spokenName(food.name)}.`);
+      toast(`${food.name} wasn’t weighed after cooking: log it in servings`);
+      continue;
+    }
     const grams = item.grams ?? (food.servingG ? item.servings * food.servingG : null);
     if (grams == null) {
       say(`How many grams? ${food.name} has no serving size.`);
@@ -304,18 +325,36 @@ async function logItems(items, { fromVoice }) {
       continue;
     }
     const entry = makeEntry(food, grams, item.grams == null ? item.servings : null);
-    entry.id = await db.putEntry(entry);
-    batch.push(entry.id);
+    if (state.batch) {
+      entry.id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      state.batch.items.push(entry);
+      batch.push(BATCH_ID + entry.id);
+      intoBatch.push(entry);
+    } else {
+      entry.id = await db.putEntry(entry);
+      batch.push(entry.id);
+      said.push({ ...entry, food });
+    }
     await db.putFood({ ...food, useCount: (food.useCount || 0) + 1, lastUsed: Date.now() });
-    said.push(entry);
   }
   if (batch.length) state.undo.push(batch);
   if (missing.length) state.pending.push(...missing);
+  if (intoBatch.length) await saveBatch();
   await refresh();
+
+  if (intoBatch.length) {
+    const t = batchTotals(state.batch.items);
+    const what = intoBatch.length === 1 ? `${r0(intoBatch[0].grams)} grams ${spokenName(intoBatch[0].name)}` : `${intoBatch.length} items`;
+    say(`Added ${what} to ${state.batch.name}. Batch so far ${r0(t.kcal)} calories.`);
+    toast(`Added to batch: ${intoBatch.map(e => e.name).join(', ')}`);
+  }
 
   if (said.length === 1) {
     const e = said[0];
-    say(`${r0(e.grams)} grams ${spokenName(e.name)}. ${r0(e.kcal)} calories, ${r0(e.protein)} protein.`);
+    const amount = e.food.batch && e.servings != null
+      ? `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'} ${spokenName(e.name)}`
+      : `${r0(e.grams)} grams ${spokenName(e.name)}`;
+    say(`${amount}. ${r0(e.kcal)} calories, ${r0(e.protein)} protein.`);
   } else if (said.length > 1) {
     const k = said.reduce((s, e) => s + e.kcal, 0), p = said.reduce((s, e) => s + e.protein, 0);
     say(`Logged ${said.length} items. ${r0(k)} calories, ${r0(p)} protein.`);
@@ -339,23 +378,31 @@ function makeEntry(food, grams, servings = null) {
   };
 }
 
+// The most recent thing logged: from the undo stack, else the batch's last ingredient, else today's last entry
+function lastLoggedId() {
+  return state.undo.at(-1)?.at(-1)
+    ?? (state.batch?.items.length ? BATCH_ID + state.batch.items.at(-1).id : state.entries[0]?.id);
+}
+
 async function undoLast() {
-  const batch = state.undo.pop();
-  if (!batch) {
-    const last = state.entries[0];
-    if (!last) return say('Nothing to undo.');
-    await db.deleteEntry(last.id);
-  } else {
-    for (const id of batch) await db.deleteEntry(id);
+  const ids = state.undo.pop() ?? (lastLoggedId() != null ? [lastLoggedId()] : null);
+  if (!ids) return say('Nothing to undo.');
+  for (const id of ids) {
+    if (isBatchId(id)) removeBatchItem(id.slice(BATCH_ID.length));
+    else await db.deleteEntry(id);
   }
+  if (ids.some(isBatchId)) await saveBatch();
   await refresh();
   say('Removed.');
   toast('Removed last entry');
 }
 
 async function amendLast(amend) {
-  const lastId = state.undo.at(-1)?.at(-1) ?? state.entries[0]?.id;
-  const entry = lastId && (await db.getEntry(lastId));
+  const lastId = lastLoggedId();
+  const inBatch = isBatchId(lastId);
+  const entry = inBatch
+    ? state.batch?.items.find(i => i.id === lastId.slice(BATCH_ID.length))
+    : lastId != null && (await db.getEntry(lastId));
   if (!entry) return say('Nothing to change.');
   const food = state.foods.find(f => f.id === entry.foodId);
   if (!food) return say('That food was deleted.');
@@ -371,9 +418,146 @@ async function amendLast(amend) {
     grams = servings * food.servingG;
   }
   const updated = { ...makeEntry(food, grams, servings), id: entry.id, ts: entry.ts, day: entry.day };
-  await db.putEntry(updated);
+  if (inBatch) {
+    state.batch.items = state.batch.items.map(i => (i.id === entry.id ? updated : i));
+    await saveBatch();
+  } else {
+    await db.putEntry(updated);
+  }
   await refresh();
   say(`Changed to ${r0(grams)} grams. ${r0(updated.kcal)} calories, ${r0(updated.protein)} protein.`);
+}
+
+// ---------- meal-prep batches (batch.js) ----------
+async function saveBatch() { await db.setKV('batch', state.batch); }
+
+function removeBatchItem(id) {
+  if (state.batch) state.batch.items = state.batch.items.filter(i => i.id !== id);
+}
+
+async function startBatch(name = '') {
+  if (state.batch) return say(`You're already making ${state.batch.name}. Say done, or cancel batch.`);
+  state.batch = newBatch(name ? titleCase(name) : '', state.day);
+  state.undo = [];
+  await saveBatch();
+  render();
+  say(`Started ${state.batch.name}. Log the ingredients, then say done, makes 3 servings.`);
+}
+
+async function cancelBatch() {
+  if (!state.batch) return say('No batch in progress.');
+  const name = state.batch.name;
+  state.batch = null;
+  state.undo = state.undo.filter(ids => !ids.some(isBatchId));
+  await saveBatch();
+  render();
+  say(`Cancelled ${name}.`);
+  toast(`Cancelled batch ${name}`);
+}
+
+const shortDate = day => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
+/** From a voice command: finish if it said servings or a weight, else ask on screen. */
+async function finishBatchWith({ servings, cookedG }) {
+  if (!servings && !cookedG) {
+    openBatchDialog('finish');
+    return say('How many servings does it make? You can also give the cooked weight.');
+  }
+  await completeBatch({ servings, cookedG });
+}
+
+async function completeBatch({ servings = null, cookedG = null, name = null }) {
+  if (name) state.batch.name = name;
+  // two batches of the same thing on the same day get "#2", "#3" so they can be told apart
+  const date = shortDate(state.batch.day);
+  let label = date;
+  for (let n = 2; state.foods.some(f => f.name === finishBatch(state.batch, { servings: 1 }, label).name); n++) label = `${date}, #${n}`;
+  const food = finishBatch(state.batch, { servings, cookedG }, label);
+  if (food.error === 'empty') { say('The batch has no ingredients yet.'); return false; }
+  if (food.error === 'amount') { say('Say how many servings it makes, or the cooked weight.'); return false; }
+  // the newest batch answers to its plain name; older batches keep only their dated names
+  const alias = food.aliases[0];
+  for (const f of state.foods) {
+    if (f.source === 'batch' && f.aliases?.includes(alias)) await db.putFood({ ...f, aliases: f.aliases.filter(a => a !== alias) });
+  }
+  food.id = await db.putFood(food);
+  state.batch = null;
+  state.undo = state.undo.filter(ids => !ids.some(isBatchId));
+  await saveBatch();
+  await refresh();
+  const each = food.servingG
+    ? `${food.batch.servings} servings, ${r0((food.kcal100 * food.servingG) / 100)} calories and ${r0((food.protein100 * food.servingG) / 100)} protein each`
+    : `${r0(food.kcal100)} calories per 100 grams`;
+  say(`Saved ${spokenName(food.name)}: ${each}.`);
+  toast(`Saved ${food.name}. Log it any day: “1 serving ${alias}”${food.batch.cookedG ? ` or “300 g ${alias}”` : ''}`);
+  return true;
+}
+
+function renderBatch() {
+  const b = state.batch;
+  $('#batchCard').hidden = !b;
+  $('#batchBtn').hidden = !!b;
+  if (!b) return;
+  const t = batchTotals(b.items);
+  $('#batchName').textContent = b.name;
+  $('#batchSummary').textContent = b.items.length
+    ? `${b.items.length} ingredient${b.items.length === 1 ? '' : 's'} · ${r0(t.kcal)} kcal · ${r0(t.protein)} g protein · ${r0(t.grams)} g raw`
+    : 'No ingredients yet. Log them like normal food.';
+  $('#batchItems').innerHTML = b.items.map(i => `
+    <li>
+      <div class="what">${esc(i.name)}<small>${r1(i.grams)} g</small></div>
+      <div class="nums">${r0(i.kcal)} kcal<span class="p">${r1(i.protein)} g protein</span></div>
+      <button class="x" data-batch-del="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">×</button>
+    </li>`).join('');
+}
+
+// one dialog: 'start' asks for a name; 'finish' adds servings and cooked weight
+let batchDialogMode = 'start';
+function openBatchDialog(mode) {
+  batchDialogMode = mode;
+  const f = $('#batchForm');
+  f.reset();
+  $('#batchDlgTitle').textContent = mode === 'start' ? 'Start a meal-prep batch' : `Finish ${state.batch.name}`;
+  $('#batchFinishFields').hidden = mode !== 'finish';
+  f.batchName.value = mode === 'finish' ? state.batch.name : '';
+  f.servings.required = false;
+  updateBatchPreview();
+  $('#batchDlg').showModal();
+}
+
+function updateBatchPreview() {
+  const out = $('#batchPreview');
+  if (batchDialogMode !== 'finish' || !state.batch) { out.textContent = ''; return; }
+  const f = $('#batchForm');
+  const servings = Number(f.servings.value) || null, cookedG = Number(f.cookedG.value) || null;
+  const food = finishBatch(state.batch, { servings, cookedG }, '');
+  if (food.error === 'empty') out.textContent = 'Log some ingredients first.';
+  else if (food.error) out.textContent = 'Enter servings, cooked weight, or both.';
+  else if (food.servingG) out.textContent = `Each serving: ${r0((food.kcal100 * food.servingG) / 100)} kcal, ${r1((food.protein100 * food.servingG) / 100)} g protein${cookedG ? ` (${r0(food.servingG)} g)` : ''}.`;
+  else out.textContent = `${r0(food.kcal100)} kcal and ${r1(food.protein100)} g protein per 100 g cooked. Log portions by weight.`;
+}
+
+function openMoveDialog() {
+  $('#moveList').innerHTML = state.entries.map(e => `
+    <li><label class="check"><input type="checkbox" value="${esc(String(e.id))}"> ${esc(e.name)} <small>${r1(e.grams)} g · ${r0(e.kcal)} kcal</small></label></li>`).join('')
+    || '<li class="hint">Nothing logged on this day.</li>';
+  $('#moveDlg').showModal();
+}
+
+async function moveEntriesToBatch(keys) {
+  const moving = state.entries.filter(e => keys.includes(String(e.id)));
+  for (const e of moving) {
+    const { id, ...rest } = e;
+    state.batch.items.push({ ...rest, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}` });
+    await db.deleteEntry(id);
+  }
+  state.undo = [];
+  await saveBatch();
+  await refresh();
+  toast(`Moved ${moving.length} item${moving.length === 1 ? '' : 's'} into ${state.batch.name}`);
 }
 
 function sayTotals() {
@@ -428,6 +612,7 @@ function openFoodDialog(food = null, { prefillName = '', fromPending = false } =
   const f = $('#foodForm');
   f.reset();
   $('#moreNutrition').open = false;
+  $('#foodBatchInfo').hidden = true;
   $('#foodDlgTitle').textContent = food ? 'Edit food' : 'Add food';
   $('#deleteFoodBtn').hidden = !food;
   if (food) {
@@ -440,6 +625,13 @@ function openFoodDialog(food = null, { prefillName = '', fromPending = false } =
     f.servingName.value = food.servingName ?? '';
     for (const n of NUTRIENTS) f[`n_${n.key}`].value = food.nutrients100?.[n.key] ?? '';
     $('#moreNutrition').open = !!food.nutrients100;
+    const b = food.batch;
+    $('#foodBatchInfo').hidden = !b;
+    if (b) {
+      $('#foodBatchInfo').textContent = `Meal-prep batch from ${shortDate(b.day)}: ${b.ingredients.map(i => `${r0(i.grams)} g ${i.name}`).join(', ')}. `
+        + (b.cookedG ? `${r0(b.cookedG)} g cooked` : `${r0(b.rawG)} g raw (not weighed after cooking, so log it in servings)`)
+        + (b.servings ? `, ${b.servings} servings.` : '.');
+    }
   } else {
     f.elements.name.value = prefillName ? titleCase(prefillName) : '';
     f.aliases.value = prefillName;
@@ -571,6 +763,41 @@ function bindUI() {
   });
 
   $('#cookBtn').addEventListener('click', () => (state.cooking ? stopCooking() : startCooking()));
+
+  // meal-prep batches
+  $('#batchBtn').addEventListener('click', () => openBatchDialog('start'));
+  $('#finishBatchBtn').addEventListener('click', () => openBatchDialog('finish'));
+  $('#fromLogBtn').addEventListener('click', openMoveDialog);
+  $('#cancelBatchBtn').addEventListener('click', () => {
+    if (!state.batch.items.length || confirm(`Throw away ${state.batch.name} and its ${state.batch.items.length} ingredients?`)) cancelBatch();
+  });
+  $('#batchItems').addEventListener('click', async e => {
+    const id = e.target.closest('[data-batch-del]')?.dataset.batchDel;
+    if (!id) return;
+    removeBatchItem(id);
+    state.undo = state.undo.map(ids => ids.filter(x => x !== BATCH_ID + id)).filter(ids => ids.length);
+    await saveBatch();
+    renderBatch();
+  });
+  $('#batchForm').addEventListener('input', updateBatchPreview);
+  $('#batchForm').addEventListener('submit', async e => {
+    if (e.submitter?.value !== 'save') return;
+    e.preventDefault();
+    const f = e.target, name = f.batchName.value.trim();
+    if (batchDialogMode === 'start') {
+      $('#batchDlg').close();
+      await startBatch(name);
+    } else if (await completeBatch({ servings: Number(f.servings.value) || null, cookedG: Number(f.cookedG.value) || null, name: name || null })) {
+      $('#batchDlg').close();
+    }
+  });
+  $('#moveForm').addEventListener('submit', async e => {
+    if (e.submitter?.value !== 'save') return;
+    e.preventDefault();
+    const keys = [...$('#moveList').querySelectorAll('input:checked')].map(i => i.value);
+    $('#moveDlg').close();
+    if (keys.length) await moveEntriesToBatch(keys);
+  });
 
   // re-acquire wake lock when returning to the app
   document.addEventListener('visibilitychange', async () => {
