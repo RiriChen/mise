@@ -158,3 +158,43 @@ test('service worker caches the same Firebase SDK version the app loads', () => 
   const sdk = file => readFileSync(new URL(file, import.meta.url), 'utf8').match(/gstatic\.com\/firebasejs\/([\d.]+)/)[1];
   assert.equal(sdk('../sw.js'), sdk('../js/cloud.js'));
 });
+
+test('optional nutrients: cleaning and scaling', async () => {
+  const { cleanNutrients, scaleNutrients, NUTRIENTS } = await import('../js/nutrients.js');
+  assert.deepEqual(cleanNutrients({ fat: '3.5', carbs: '', fiber: null, sugars: -0.4, bogus: 5, sodium: 'abc' }), { fat: 3.5, sugars: 0 });
+  assert.equal(cleanNutrients({}), undefined);
+  assert.equal(cleanNutrients({ fat: '' }), undefined);                       // blank = unknown, not 0
+  assert.deepEqual(cleanNutrients({ fiber: 0 }), { fiber: 0 });               // a real 0 is kept
+  assert.deepEqual(scaleNutrients({ fat: 10, sodium: 476 }, 32), { fat: 3.2, sodium: 152.32 });
+  assert.equal(scaleNutrients(undefined, 100), undefined);
+  assert.equal(new Set(NUTRIENTS.map(n => n.key)).size, NUTRIENTS.length);
+});
+
+test('USDA results carry the optional nutrients', async () => {
+  const { parseUSDAFood } = await import('../js/usda.js');
+  const r = parseUSDAFood({
+    fdcId: 2646170, description: 'Chicken, breast, boneless, skinless, raw', dataType: 'Foundation',
+    foodNutrients: [
+      { nutrientId: 1003, value: 22.5, unitName: 'G' }, { nutrientId: 2047, value: 106, unitName: 'KCAL' },
+      { nutrientId: 1004, value: 1.93, unitName: 'G' }, { nutrientId: 1005, value: -0.428, unitName: 'G' },
+      { nutrientId: 1093, value: 65.8, unitName: 'MG' }, { nutrientId: 1253, value: 72.7, unitName: 'MG' },
+      { nutrientId: 1063, value: 0, unitName: 'G' },
+    ],
+  });
+  assert.equal(r.kcal100, 106);
+  assert.deepEqual(r.nutrients100, { fat: 1.93, cholesterol: 72.7, sodium: 65.8, carbs: 0, sugars: 0 });
+});
+
+test('every starter food has USDA nutrients that agree with it', async () => {
+  const { NUTRIENTS } = await import('../js/nutrients.js');
+  const keys = new Set(NUTRIENTS.map(n => n.key));
+  for (const f of SEED_FOODS) {
+    assert.ok(f.fdcId && f.nutrients100, `${f.name} has nutrients`);
+    for (const k of Object.keys(f.nutrients100)) assert.ok(keys.has(k), `${f.name}: unknown nutrient ${k}`);
+    // energy from fat + carbs + protein should be in the same ballpark as the stated calories
+    // (fiber counts about 2 kcal/g, not 4)
+    const { fat = 0, carbs = 0, fiber = 0 } = f.nutrients100;
+    const est = 9 * fat + 4 * (carbs - fiber) + 2 * fiber + 4 * f.protein100;
+    assert.ok(Math.abs(est - f.kcal100) / f.kcal100 < 0.2, `${f.name}: ${est} vs ${f.kcal100} kcal`);
+  }
+});

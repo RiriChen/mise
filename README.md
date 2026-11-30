@@ -60,6 +60,7 @@ The first time a device signs in, its foods and log are copied into your account
 | File | What it teaches |
 |---|---|
 | `js/parser.js` | Parsing natural language without an LLM: regex, tokenizing, a small number-word state machine. **Pure functions, unit-tested.** |
+| `js/nutrients.js` | The list of optional nutrients (fat, carbs, fiber…). Add a row to track another one. **Pure functions, unit-tested.** |
 | `js/match.js` | Fuzzy matching: normalizing, token overlap, Levenshtein distance, ranking. |
 | `js/db.js` | IndexedDB, the browser's on-device database, wrapped in promises. |
 | `js/cloud.js` | Sync: Google sign-in, and a Firestore-backed store with the same functions as `db.js`. |
@@ -80,6 +81,8 @@ The first time a device signs in, its foods and log are copied into your account
 - `2 eggs and 30 grams of oats` uses each food's saved serving size for counts
 - `change that to 180` fixes the last item (after `2 eggs`, `change that to 3` means 3 eggs) · `change that to half a pound` · `undo` · `what's my total` · `done cooking`
 - **Cooking mode** keeps listening and keeps the screen on. It only logs phrases that contain a number, so normal talk is ignored. While it speaks a confirmation, the mic is paused so it doesn't hear itself.
+
+Calories and protein are required for every food. Fat, saturated and trans fat, cholesterol, sodium, carbs, fiber, sugars and added sugars are optional (**More nutrition** in the food dialog). They're saved per food and on each log entry for later; the app only shows calories and protein for now. USDA lookups fill them in automatically.
 
 The starter foods are approximate USDA values per 100 g. Edit them in **Foods** to match what you buy. For packaged foods, add them from the label: enter the serving size in grams and the calories and protein per serving, and the app converts to per-100 g.
 

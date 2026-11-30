@@ -8,6 +8,8 @@
 
 const BASE = 'https://api.nal.usda.gov/fdc/v1';
 
+import { NUTRIENTS, cleanNutrients } from './nutrients.js';
+
 const ENERGY_IDS = [1008, 2047, 2048]; // Energy (kcal), Atwater general, Atwater specific
 const PROTEIN_ID = 1003;
 
@@ -22,7 +24,19 @@ function nutrient(food, ids) {
   return null;
 }
 
-/** Returns [{ fdcId, description, dataType, kcal100, protein100 }] */
+/** One search result → { fdcId, description, dataType, kcal100, protein100, nutrients100 } (pure, tested) */
+export function parseUSDAFood(f) {
+  return {
+    fdcId: f.fdcId,
+    description: f.description,
+    dataType: f.dataType,
+    kcal100: nutrient(f, ENERGY_IDS),
+    protein100: nutrient(f, [PROTEIN_ID]) ?? 0,
+    nutrients100: cleanNutrients(Object.fromEntries(NUTRIENTS.map(n => [n.key, nutrient(f, n.usda)]))),
+  };
+}
+
+/** Returns [{ fdcId, description, dataType, kcal100, protein100, nutrients100 }] */
 export async function searchUSDA(query, apiKey, { pageSize = 8 } = {}) {
   if (!apiKey) throw new Error('Add your USDA API key in Settings first');
   const res = await fetch(`${BASE}/foods/search?api_key=${encodeURIComponent(apiKey)}`, {
@@ -34,13 +48,5 @@ export async function searchUSDA(query, apiKey, { pageSize = 8 } = {}) {
   if (res.status === 429) throw new Error('USDA rate limit hit — try again in an hour');
   if (!res.ok) throw new Error(`USDA error ${res.status}`);
   const data = await res.json();
-  return (data.foods || [])
-    .map(f => ({
-      fdcId: f.fdcId,
-      description: f.description,
-      dataType: f.dataType,
-      kcal100: nutrient(f, ENERGY_IDS),
-      protein100: nutrient(f, [PROTEIN_ID]) ?? 0,
-    }))
-    .filter(f => f.kcal100 != null);
+  return (data.foods || []).map(parseUSDAFood).filter(f => f.kcal100 != null);
 }

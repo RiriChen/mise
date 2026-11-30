@@ -6,7 +6,7 @@ const VERSION = `mise-${self.MISE_VERSION.version}`;
 const SHELL = [
   './', 'index.html', 'version.js', 'styles.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/parser.js', 'js/match.js', 'js/usda.js', 'js/voice.js', 'js/foods-seed.js',
-  'js/store.js', 'js/cloud.js', 'js/migrate.js', 'js/firebase-config.js',
+  'js/store.js', 'js/cloud.js', 'js/migrate.js', 'js/firebase-config.js', 'js/nutrients.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 // Firebase SDK for sync (keep the version in step with SDK in js/cloud.js). Versioned URLs never

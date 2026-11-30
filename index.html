@@ -164,6 +164,11 @@
         <label>Serving size (g) <input name="servingG" type="number" inputmode="decimal" step="any" min="0"></label>
         <label>Serving name <input name="servingName" placeholder="scoop"></label>
       </div>
+      <details id="moreNutrition" class="more">
+        <summary>More nutrition (optional)</summary>
+        <p class="hint">Same basis as calories above. Leave blank if the label doesn’t say. Kept for later; the log shows calories and protein.</p>
+        <div class="grid2" id="nutrientFields"></div>
+      </details>
       <p class="hint" id="foodPreview"></p>
       <div class="row end">
         <button class="btn danger" id="deleteFoodBtn" type="button" hidden>Delete</button>

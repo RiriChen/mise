@@ -13,7 +13,8 @@ import { parse } from './parser.js';
 import { matchFood, rankFoods } from './match.js';
 import { searchUSDA } from './usda.js';
 import { Voice, speak, voiceSupported } from './voice.js';
-import { SEED_FOODS } from './foods-seed.js';
+import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
+import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -54,6 +55,7 @@ async function init() {
   }
   navigator.storage?.persist?.().catch(() => {});
   await setupSync();
+  await fillSeedNutrients();
   await loadSettings();
   await refresh();
   bindUI();
@@ -69,6 +71,17 @@ async function init() {
     });
     // updateViaCache 'none': check sw.js AND version.js against the server, not the 10-minute HTTP cache
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  }
+}
+
+// Starter foods saved before nutrients existed get them now. Only fills what's missing,
+// so values you entered yourself are kept. Cheap enough to check on every startup.
+async function fillSeedNutrients() {
+  for (const food of await db.allFoods()) {
+    const seed = food.source === 'seed' && !food.nutrients100 && SEED_NUTRIENTS[food.name];
+    if (!seed) continue;
+    const { fdcId, ...n } = seed;
+    await db.putFood({ ...food, fdcId: food.fdcId ?? fdcId, nutrients100: cleanNutrients(n) });
   }
 }
 
@@ -127,12 +140,14 @@ async function switchUser(user) {
     });
   }
   db.useStore(cloudStore);
+  await fillSeedNutrients();
   state.undo = [];
   state.pending = [];
   if (ready) await reloadAll();
 }
 
 async function reloadAll() {
+  await fillSeedNutrients();   // also after server updates: the first, cached copy can be stale
   await loadSettings();
   await refresh();
   renderSync();
@@ -320,6 +335,7 @@ function makeEntry(food, grams, servings = null) {
     grams: r1(grams),
     kcal: (food.kcal100 * grams) / 100,
     protein: (food.protein100 * grams) / 100,
+    nutrients: scaleNutrients(food.nutrients100, grams),   // fat, carbs, ... when the food has them
   };
 }
 
@@ -389,7 +405,7 @@ async function lookupUSDA() {
       const b = e.target.closest('[data-usda]');
       if (!b) return;
       const r = results[Number(b.dataset.usda)];
-      const food = { name: titleCase(item.food), aliases: [item.food], kcal100: r1(r.kcal100), protein100: r1(r.protein100),
+      const food = { name: titleCase(item.food), aliases: [item.food], kcal100: r1(r.kcal100), protein100: r1(r.protein100), nutrients100: r.nutrients100,
         servingG: null, servingName: '', source: 'usda', fdcId: r.fdcId, usdaName: r.description, useCount: 0 };
       food.id = await db.putFood(food);
       state.foods.push(food);
@@ -411,6 +427,7 @@ function openFoodDialog(food = null, { prefillName = '', fromPending = false } =
   dialogFromPending = fromPending;
   const f = $('#foodForm');
   f.reset();
+  $('#moreNutrition').open = false;
   $('#foodDlgTitle').textContent = food ? 'Edit food' : 'Add food';
   $('#deleteFoodBtn').hidden = !food;
   if (food) {
@@ -421,6 +438,8 @@ function openFoodDialog(food = null, { prefillName = '', fromPending = false } =
     f.protein.value = food.protein100;
     f.servingG.value = food.servingG ?? '';
     f.servingName.value = food.servingName ?? '';
+    for (const n of NUTRIENTS) f[`n_${n.key}`].value = food.nutrients100?.[n.key] ?? '';
+    $('#moreNutrition').open = !!food.nutrients100;
   } else {
     f.elements.name.value = prefillName ? titleCase(prefillName) : '';
     f.aliases.value = prefillName;
@@ -442,6 +461,11 @@ function readFoodForm() {
       aliases: f.aliases.value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
       kcal100: r1(kcal * factor),
       protein100: r1(protein * factor),
+      // optional nutrients: same basis as calories (per serving or per 100 g); blank = unknown
+      nutrients100: cleanNutrients(Object.fromEntries(NUTRIENTS.map(n => {
+        const v = f[`n_${n.key}`].value;
+        return [n.key, v === '' ? null : Number(v) * factor];
+      }))),
       servingG,
       servingName: f.servingName.value.trim(),
     },
@@ -522,7 +546,14 @@ function toast(text) {
 }
 
 // ---------- events ----------
+// one input per optional nutrient, built from the list in nutrients.js
+function buildNutrientInputs() {
+  $('#nutrientFields').innerHTML = NUTRIENTS.map(n =>
+    `<label>${esc(n.label)} (${n.unit}) <input name="n_${n.key}" type="number" inputmode="decimal" step="any" min="0"></label>`).join('');
+}
+
 function bindUI() {
+  buildNutrientInputs();
   $('#logForm').addEventListener('submit', async e => {
     e.preventDefault();
     const input = $('#logInput');
