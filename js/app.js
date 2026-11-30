@@ -16,6 +16,7 @@ import { Voice, speak, voiceSupported } from './voice.js';
 import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
 import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
 import { newBatch, batchTotals, finishBatch, manualMeal, batchLeft, isFinishedBatch } from './batch.js';
+import { monthGrid, monthRange, summarizeDays, monthStats } from './calendar.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -206,6 +207,7 @@ function render() {
   renderBatch();
   renderMeals();
   renderFoods();
+  if (currentView === 'calendar') renderCalendar();   // e.g. a portion logged on another device
 }
 
 function renderDay() {
@@ -691,6 +693,61 @@ function renderMeals() {
   $('#finishedList').innerHTML = done.map(mealRow).join('');
 }
 
+// ---------- calendar ----------
+let currentView = 'today';
+const cal = { y: 0, m: 0 };   // month shown
+let calRequest = 0;
+
+function showView(view) {
+  currentView = view;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x.dataset.view === view));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${view}`));
+  if (view === 'settings') fillSettings();
+  if (view === 'calendar') renderCalendar();
+  window.scrollTo(0, 0);
+}
+
+function openCalendar(day = state.day) {
+  const [y, m] = day.split('-').map(Number);
+  cal.y = y; cal.m = m - 1;
+  showView('calendar');
+}
+
+async function renderCalendar() {
+  const req = ++calRequest;                       // ignore slow answers for a month we've left
+  const { from, to } = monthRange(cal.y, cal.m);
+  const entries = await db.entriesBetween(from, to);
+  if (req !== calRequest) return;
+  const days = summarizeDays(entries);
+  const t = { kcal: state.settings.kcal, protein: state.settings.protein };
+  const s = monthStats(days, t);
+  const today = dayStr();
+  $('#calMonth').textContent = new Date(cal.y, cal.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  $('#calNext').disabled = to >= today;   // no future months
+  $('#calStats').innerHTML = s.daysLogged ? `
+    <div><b>${s.daysLogged}</b><span>days logged</span></div>
+    <div><b>${r0(s.avgKcal)}</b><span>avg calories</span></div>
+    <div><b>${r0(s.avgProtein)} g</b><span>avg protein</span></div>
+    <div><b>${s.proteinHits}</b><span>protein hit ✓</span></div>`
+    : '<p class="hint">Nothing logged this month.</p>';
+  const fmtDay = d => new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  $('#calGrid').innerHTML = monthGrid(cal.y, cal.m).flat().map(d => {
+    if (!d) return '<span class="cal-pad"></span>';
+    const v = days.get(d), n = Number(d.slice(8));
+    const hit = v && v.protein >= t.protein, over = v && v.kcal > t.kcal;
+    const label = v
+      ? `${fmtDay(d)}: ${r0(v.kcal)} calories${over ? ' (over target)' : ''}, ${r0(v.protein)} g protein${hit ? ', protein target hit' : ''}`
+      : `${fmtDay(d)}: nothing logged`;
+    return `<button type="button" class="cal-day${d === today ? ' today' : ''}${d === state.day ? ' sel' : ''}${v ? '' : ' empty'}"
+        data-day="${d}" aria-label="${esc(label)}" title="${esc(label)}"${d > today ? ' disabled' : ''}>
+      <span class="cal-n">${n}</span>
+      ${v ? `<span class="cal-k">${r0(v.kcal)}</span>
+      <span class="cal-bar"><i class="${over ? 'over' : ''}" style="width:${Math.min(100, (v.kcal / t.kcal) * 100)}%"></i></span>
+      <span class="cal-p" aria-hidden="true">${hit ? '✓' : ''}</span>` : ''}
+    </button>`;
+  }).join('');
+}
+
 function sayTotals() {
   const t = totals(), s = state.settings;
   const kl = r0(s.kcal - t.kcal), pl = r0(s.protein - t.protein);
@@ -968,11 +1025,22 @@ function bindUI() {
   $('#nextDay').addEventListener('click', () => { if (state.day < dayStr()) { state.day = shiftDay(state.day, 1); state.undo = []; refresh(); } });
 
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('active', x === b));
-    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${b.dataset.view}`));
-    if (b.dataset.view === 'settings') fillSettings();
-    window.scrollTo(0, 0);
+    if (b.dataset.view === 'calendar') openCalendar();
+    else showView(b.dataset.view);
   }));
+
+  // calendar: the date at the top opens it; a day opens that day's log
+  $('#dayBtn').addEventListener('click', () => openCalendar());
+  $('#calPrev').addEventListener('click', () => { cal.m--; if (cal.m < 0) { cal.m = 11; cal.y--; } renderCalendar(); });
+  $('#calNext').addEventListener('click', () => { cal.m++; if (cal.m > 11) { cal.m = 0; cal.y++; } renderCalendar(); });
+  $('#calGrid').addEventListener('click', e => {
+    const day = e.target.closest('[data-day]')?.dataset.day;
+    if (!day) return;
+    state.day = day;
+    state.undo = [];
+    showView('today');
+    refresh();
+  });
 
   // foods
   $('#foodSearch').addEventListener('input', renderFoods);

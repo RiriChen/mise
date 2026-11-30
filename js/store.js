@@ -12,6 +12,7 @@ export const allFoods = () => active.allFoods();
 export const putFood = food => active.putFood(food);
 export const deleteFood = id => active.deleteFood(id);
 export const entriesForDay = day => active.entriesForDay(day);
+export const entriesBetween = (from, to) => active.entriesBetween(from, to);
 export const getEntry = id => active.getEntry(id);
 export const putEntry = entry => active.putEntry(entry);
 export const deleteEntry = id => active.deleteEntry(id);

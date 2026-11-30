@@ -14,10 +14,10 @@
 <body>
   <header class="top">
     <button class="icon-btn" id="prevDay" aria-label="Previous day">‹</button>
-    <div class="day">
+    <button class="day" id="dayBtn" type="button" aria-label="Open calendar">
       <strong id="dayLabel">Today</strong>
       <span id="dayDate"></span>
-    </div>
+    </button>
     <button class="icon-btn" id="nextDay" aria-label="Next day">›</button>
   </header>
 
@@ -93,6 +93,23 @@
         <summary>Finished (<span id="finishedCount">0</span>)</summary>
         <ul id="finishedList" class="foods"></ul>
       </details>
+    </section>
+
+    <!-- CALENDAR -->
+    <section id="view-calendar" class="view">
+      <div class="cal-head">
+        <button class="icon-btn" id="calPrev" type="button" aria-label="Previous month">‹</button>
+        <h2 id="calMonth"></h2>
+        <button class="icon-btn" id="calNext" type="button" aria-label="Next month">›</button>
+      </div>
+      <div class="cal-stats" id="calStats"></div>
+      <div class="cal-week" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+      <div class="cal-grid" id="calGrid"></div>
+      <p class="hint cal-legend">
+        <span class="cal-bar demo"><i style="width:70%"></i></span> calories vs your target
+        · <span class="cal-bar demo"><i class="over" style="width:100%"></i></span> over
+        · <span class="cal-p">✓</span> protein target hit. Tap a day to open it.
+      </p>
     </section>
 
     <!-- FOODS -->
@@ -242,6 +259,7 @@
   <nav class="tabs" aria-label="Sections">
     <button data-view="today" class="active" type="button">Today</button>
     <button data-view="meals" type="button">Meals</button>
+    <button data-view="calendar" type="button">Calendar</button>
     <button data-view="foods" type="button">Foods</button>
     <button data-view="settings" type="button">Settings</button>
   </nav>

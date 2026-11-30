@@ -165,6 +165,11 @@ export function createCloudStore(uid, { onChange, onStatus, onError: onErr }) {
     async deleteFood(id) { foods.delete(String(id)); remove(F.doc(col('foods'), String(id))); },
 
     async entriesForDay(d) { await watchDay(d); return [...dayEntries.values()]; },
+    /** All entries with from <= day <= to (the calendar's month). Offline, answered from the cache. */
+    async entriesBetween(from, to) {
+      const snap = await F.getDocs(F.query(col('entries'), F.where('day', '>=', from), F.where('day', '<=', to)));
+      return snap.docs.map(x => ({ ...x.data(), id: x.id }));
+    },
     async getEntry(id) {
       id = String(id);
       if (dayEntries.has(id)) return dayEntries.get(id);

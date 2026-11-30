@@ -278,3 +278,22 @@ test('meals entered by hand (cooked without logging ingredients)', async () => {
   assert.deepEqual(manualMeal({ name: 'x', servings: 0, kcal: 1 }, 'd', 'd'), { error: 'servings' });
   assert.deepEqual(manualMeal({ name: 'x', servings: 2, kcal: null }, 'd', 'd'), { error: 'kcal' });
 });
+
+test('calendar month grid and stats', async () => {
+  const { monthGrid, monthRange, summarizeDays, monthStats } = await import('../js/calendar.js');
+  // November 2026 starts on a Sunday and has 30 days
+  const nov = monthGrid(2026, 10);
+  assert.equal(nov[0][0], '2026-11-01');
+  assert.equal(nov.flat().filter(Boolean).length, 30);
+  assert.ok(nov.every(w => w.length === 7));
+  // February 2027 starts on a Monday: one padding cell
+  assert.deepEqual(monthGrid(2027, 1)[0].slice(0, 2), [null, '2027-02-01']);
+  assert.deepEqual(monthRange(2028, 1), { from: '2028-02-01', to: '2028-02-29' });   // leap year
+  const days = summarizeDays([
+    { day: '2026-11-29', kcal: 1800, protein: 160 }, { day: '2026-11-29', kcal: 500, protein: 10 },
+    { day: '2026-11-30', kcal: 2700, protein: 120 },
+  ]);
+  assert.deepEqual(days.get('2026-11-29'), { kcal: 2300, protein: 170, count: 2 });
+  assert.deepEqual(monthStats(days, { kcal: 2500, protein: 150 }), { daysLogged: 2, avgKcal: 2500, avgProtein: 145, proteinHits: 1, overDays: 1 });
+  assert.equal(monthStats(new Map(), { kcal: 2500, protein: 150 }).avgKcal, 0);
+});

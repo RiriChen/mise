@@ -62,6 +62,7 @@ The first time a device signs in, its foods and log are copied into your account
 | `js/parser.js` | Parsing natural language without an LLM: regex, tokenizing, a small number-word state machine. **Pure functions, unit-tested.** |
 | `js/nutrients.js` | The list of optional nutrients (fat, carbs, fiber…). Add a row to track another one. **Pure functions, unit-tested.** |
 | `js/batch.js` | Meal-prep batches: totals, and turning a batch into a food per 100 g (cooked weight, or raw when not weighed). **Pure functions, unit-tested.** |
+| `js/calendar.js` | Month grid and monthly stats for the Calendar tab. **Pure functions, unit-tested.** |
 | `js/match.js` | Fuzzy matching: normalizing, token overlap, Levenshtein distance, ranking. |
 | `js/db.js` | IndexedDB, the browser's on-device database, wrapped in promises. |
 | `js/cloud.js` | Sync: Google sign-in, and a Firestore-backed store with the same functions as `db.js`. |
@@ -82,6 +83,7 @@ The first time a device signs in, its foods and log are copied into your account
 - `2 eggs and 30 grams of oats` uses each food's saved serving size for counts
 - `change that to 180` fixes the last item (after `2 eggs`, `change that to 3` means 3 eggs) · `change that to half a pound` · `undo` · `what's my total` · `done cooking`
 - **Meal prep:** `start a batch called chili` (or the **Start a meal-prep batch** button), then log the ingredients as usual. They go into the batch, not today's totals. Finish with `done, makes 3 servings`, adding `1450 g` if you weighed the cooked dish without the pot. The batch becomes a food you can eat any day: `1 serving chili`, or `480 g chili` if you weighed it. Forgot to start the batch first? Use **Add from today's log**. A newer batch with the same name takes over the plain name; older ones keep their dated names, like *Chili (Nov 30)*. Batches live in the **Meals** tab, not Foods. It shows what's left of each, like "2 of 3 servings left", and moves a batch to **Finished** once it's all eaten, or when you mark it finished yourself. Cooked without logging the ingredients? **Meals → Add a meal by hand** takes a name, servings, and calories and protein (per serving or for the whole batch), plus an optional cooked weight and nutrients.
+- **Calendar:** the Calendar tab, or tap the date at the top of Today, shows each day of the month with its calories, a small bar against your target (red when over), and ✓ when you hit protein. It also shows the month's averages. Tap a day to open its log.
 - **Cooking mode** keeps listening and keeps the screen on. It only logs phrases that contain a number, so normal talk is ignored. While it speaks a confirmation, the mic is paused so it doesn't hear itself.
 
 Calories and protein are required for every food. Fat, saturated and trans fat, cholesterol, sodium, carbs, fiber, sugars and added sugars are optional (**More nutrition** in the food dialog). They're saved per food and on each log entry for later; the app only shows calories and protein for now. USDA lookups fill them in automatically.
@@ -93,7 +95,7 @@ The starter foods are approximate USDA values per 100 g. Edit them in **Foods** 
 1. **Saved recipes:** reuse a batch's ingredient list next time instead of logging each ingredient (batches are one-off for now).
 2. **Barcode scan:** use Open Food Facts (free, no key) with the camera via `BarcodeDetector`, which works on Android Chrome.
 3. **Bluetooth scale:** an HX711 amplifier, a load cell and an ESP32 advertising the standard Weight Scale service (0x181D / 0x2A9D), read in the app with Web Bluetooth. Then "olive oil" logs the weight change automatically.
-4. **History:** weekly averages and a protein-hit streak chart.
+4. **History:** trends over time and a protein-hit streak, beyond the monthly calendar.
 5. **Backup:** sync covers devices. Export JSON is still there for a file copy.
 
 ## Known limits
