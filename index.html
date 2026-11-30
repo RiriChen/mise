@@ -10,6 +10,17 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="styles.css">
   <script src="version.js"></script>
+  <script>
+    // Theme before the first paint, so there's no flash: 'light' | 'dark', or none = follow the phone.
+    // Kept per device (localStorage), not synced. app.js applyTheme() does the same on changes.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('mise-theme'); } catch (e) {}
+      if (t === 'light' || t === 'dark') document.documentElement.style.colorScheme = t;
+      var dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+      document.querySelector('meta[name=theme-color]').content = dark ? '#141517' : '#e9eaec';
+    })();
+  </script>
 </head>
 <body>
   <header class="top">
@@ -124,6 +135,16 @@
 
     <!-- SETTINGS -->
     <section id="view-settings" class="view">
+      <div class="card form" id="themeCard">
+        <h2>Appearance</h2>
+        <div class="segmented" role="radiogroup" aria-label="Theme">
+          <label><input type="radio" name="theme" value="system"> System</label>
+          <label><input type="radio" name="theme" value="light"> Light</label>
+          <label><input type="radio" name="theme" value="dark"> Dark</label>
+        </div>
+        <p class="hint">System follows your phone’s setting. Saved on this device only.</p>
+      </div>
+
       <div class="card form" id="syncCard">
         <h2>Sync</h2>
         <p class="hint" id="syncText"></p>

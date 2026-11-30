@@ -180,3 +180,12 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .cal-legend .cal-p { position: static; }
 .cal-bar.demo { display: inline-block; width: 24px; vertical-align: middle; }
 .tabs button { font-size: 14px; padding: 0 2px; }   /* five tabs fit a 360px phone */
+
+/* segmented control (Appearance) */
+.segmented { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 4px; }
+.segmented label { flex: 1; display: block; margin: 0; text-align: center; color: var(--ink); font-size: 15px; font-weight: 600; cursor: pointer; }
+.segmented label + label { border-left: 1px solid var(--line); }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented label:has(input:checked) { background: var(--accent); color: #fff; }
+.segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+.segmented label { min-height: 44px; line-height: 44px; }

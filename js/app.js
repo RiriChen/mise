@@ -173,6 +173,30 @@ function renderSync() {
   $('#signOutBtn').hidden = !state.user;
 }
 
+// ---------- theme ----------
+// 'system' follows the phone; 'light' / 'dark' override it. Per device, in localStorage, and
+// applied before first paint by the inline script in index.html (keep the two in step).
+const THEME_KEY = 'mise-theme';
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+
+function getTheme() {
+  try { return localStorage.getItem(THEME_KEY) || 'system'; } catch { return 'system'; }
+}
+
+function applyTheme(choice = getTheme()) {
+  document.documentElement.style.colorScheme = choice === 'system' ? '' : choice;
+  const dark = choice === 'system' ? darkQuery.matches : choice === 'dark';
+  document.querySelector('meta[name=theme-color]').content = dark ? '#141517' : '#e9eaec';
+}
+
+function setTheme(choice) {
+  try {
+    if (choice === 'system') localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, choice);
+  } catch {}
+  applyTheme(choice);
+}
+
 // ---------- version / updates ----------
 const APP_VERSION = globalThis.MISE_VERSION ?? { version: '?', date: '' };
 
@@ -1118,6 +1142,13 @@ function bindUI() {
   });
 
   $('#toggleKeyBtn').addEventListener('click', () => maskKey(!$('#settingsForm').usdaKey.classList.contains('masked')));
+
+  // appearance: applies right away, no Save needed
+  for (const r of document.querySelectorAll('#themeCard input[name=theme]')) {
+    r.checked = r.value === getTheme();
+    r.addEventListener('change', () => setTheme(r.value));
+  }
+  darkQuery.addEventListener('change', () => applyTheme());   // phone switched while on "System"
 
   $('#updateBtn').addEventListener('click', checkForUpdate);
   $('#reloadBtn').addEventListener('click', () => location.reload());
