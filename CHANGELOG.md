@@ -10,6 +10,9 @@ What changed in each version of Mise, newest first. The version shows in **Setti
 
 Each release is one push, tagged `vX.Y.Z` in git. Some early versions used the wrong number for their kind of change. They're marked below but keep their numbers, because phones name their offline copy after the version.
 
+## 1.10.1 (Nov 30, 2026)
+- Spoken confirmations say just the item and amount ("150 grams white rice"). Calories and protein show on screen instead, with units ("4.1 g protein", not "4 protein"). "What's my total" still reads out the numbers.
+
 ## 1.10.0 (Nov 30, 2026)
 - Set targets for one specific day, such as a training day, a rest day or a past day you want to fix: the ✎ on Today's display, or **Settings → Set targets for a specific day** for any date, including future ones.
 - Choose **Just this day** (other days are untouched) or **From this day on**.

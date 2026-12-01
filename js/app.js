@@ -388,24 +388,22 @@ async function logItems(items, { fromVoice }) {
 
   if (intoBatch.length) {
     const t = batchTotals(state.batch.items);
-    const what = intoBatch.length === 1 ? `${r0(intoBatch[0].grams)} grams ${spokenName(intoBatch[0].name)}` : `${intoBatch.length} items`;
-    say(`Added ${what} to ${state.batch.name}. Batch so far ${r0(t.kcal)} calories.`);
+    const words = intoBatch.map(e => amountText(e, { spoken: true })).join(', ');
+    const shown = intoBatch.map(e => amountText(e, { spoken: false })).join(', ');
+    say(`Added ${words} to ${state.batch.name}.`, `Added ${shown} to ${state.batch.name} · batch so far ${r0(t.kcal)} kcal`);
     toast(`Added to batch: ${intoBatch.map(e => e.name).join(', ')}`);
   }
 
   if (said.length === 1) {
     const e = said[0];
-    const amount = e.food.batch && e.servings != null
-      ? `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'} ${spokenName(e.name)}`
-      : `${r0(e.grams)} grams ${spokenName(e.name)}`;
     const left = e.food.batch && batchLeft(e.food);
     const leftText = !left ? ''
       : left.finished ? ` That's the last of ${spokenName(e.name)}.`
       : left.leftServings != null ? ` ${r1(left.leftServings)} serving${r1(left.leftServings) === 1 ? '' : 's'} left.` : '';
-    say(`${amount}. ${r0(e.kcal)} calories, ${r0(e.protein)} protein.${leftText}`);
+    say(`${amountText(e, { spoken: true })}.${leftText}`, `${amountText(e, { spoken: false })} · ${macroText(e.kcal, e.protein)}.${leftText}`);
   } else if (said.length > 1) {
     const k = said.reduce((s, e) => s + e.kcal, 0), p = said.reduce((s, e) => s + e.protein, 0);
-    say(`Logged ${said.length} items. ${r0(k)} calories, ${r0(p)} protein.`);
+    say(`${said.map(e => amountText(e, { spoken: true })).join(', ')}.`, `Logged ${said.length} items · ${macroText(k, p)}.`);
   }
   if (missing.length) say(`I don't know ${missing.map(m => m.food).join(' or ')} yet. Add it on screen.`);
   if (said.length) toast(`Logged ${said.map(e => e.name).join(', ')}`);
@@ -481,7 +479,8 @@ async function amendLast(amend) {
     await adjustEaten(food.id, updated.grams - entry.grams);
   }
   await refresh();
-  say(`Changed to ${r0(grams)} grams. ${r0(updated.kcal)} calories, ${r0(updated.protein)} protein.`);
+  const changed = { ...updated, food };
+  say(`Changed to ${amountText(changed, { spoken: true })}.`, `Changed to ${amountText(changed, { spoken: false })} · ${macroText(updated.kcal, updated.protein)}.`);
 }
 
 // ---------- meal-prep batches (batch.js) ----------
@@ -547,9 +546,10 @@ async function saveMealFood(makeFood, day) {
 function sayMealSaved(food) {
   const alias = food.aliases[0];
   const each = food.servingG
-    ? `${food.batch.servings} servings, ${r0((food.kcal100 * food.servingG) / 100)} calories and ${r0((food.protein100 * food.servingG) / 100)} protein each`
-    : `${r0(food.kcal100)} calories per 100 grams`;
-  say(`Saved ${spokenName(food.name)}: ${each}.`);
+    ? `${macroText((food.kcal100 * food.servingG) / 100, (food.protein100 * food.servingG) / 100)} per serving`
+    : `${macroText(food.kcal100, food.protein100)} per 100 g`;
+  const servings = food.batch.servings ? `, ${food.batch.servings} servings` : '';
+  say(`Saved ${spokenName(food.name)}${servings}.`, `Saved ${food.name}${servings} · ${each}.`);
   toast(`Saved ${food.name}. Log it any day: “1 serving ${alias}”${food.batch.cookedG ? ` or “300 g ${alias}”` : ''}`);
 }
 
@@ -990,10 +990,21 @@ function stopCooking() {
 }
 
 // ---------- feedback ----------
-function say(text) {
-  status(text);
+// Speech stays short (item and amount); the line on screen can carry more, like the macros.
+function say(text, shown = text) {
+  status(shown);
   if (state.settings.speak) speak(text, voice);
 }
+
+// "150 grams white rice" to say, "150 g White rice (cooked)" to show. Meals counted in
+// servings say servings; everything else says grams, like before.
+function amountText(e, { spoken }) {
+  const inServings = e.servings != null && (e.servingsOnly || e.food?.batch);
+  const name = spoken ? spokenName(e.name) : e.name;
+  if (inServings) return `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'} ${name}`;
+  return spoken ? `${r0(e.grams)} grams ${name}` : `${r1(e.grams)} g ${name}`;
+}
+const macroText = (kcal, protein) => `${r0(kcal)} kcal, ${r1(protein)} g protein`;
 function status(text) { $('#status').textContent = text; }
 let toastTimer;
 function toast(text) {
