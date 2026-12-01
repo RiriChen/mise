@@ -17,7 +17,7 @@ import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
 import { NUTRIENTS, cleanNutrients, scaleNutrients } from './nutrients.js';
 import { newBatch, batchTotals, finishBatch, manualMeal, batchLeft, isFinishedBatch } from './batch.js';
 import { monthGrid, monthRange, summarizeDays } from './calendar.js';
-import { targetsFor, setTargetsFrom } from './targets.js';
+import { targetsFor, setTargetsFrom, setTargetsForDay, nextDay } from './targets.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -774,6 +774,52 @@ async function renderCalendar() {
   }).join('');
 }
 
+// ---------- targets for one specific day (past, today or planned) ----------
+const longDay = d => new Date(`${d}T12:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+
+function openGoalDialog(day = state.day) {
+  const f = $('#goalForm');
+  f.reset();
+  f.day.value = day;
+  fillGoalDialog();
+  $('#goalDlg').showModal();
+}
+
+// show the chosen day's current targets, ready to change
+function fillGoalDialog() {
+  const f = $('#goalForm'), day = f.day.value;
+  if (!day) return;
+  const g = targetsFor(day, state.settings);
+  f.kcal.value = g.kcal;
+  f.protein.value = g.protein;
+  $('#goalDlgTitle').textContent = `Targets for ${longDay(day)}`;
+  updateGoalPreview();
+}
+
+function updateGoalPreview() {
+  const f = $('#goalForm'), day = f.day.value;
+  if (!day) { $('#goalPreview').textContent = ''; return; }
+  const after = targetsFor(nextDay(day), state.settings);
+  $('#goalPreview').textContent = f.scope.value === 'day'
+    ? `${longDay(nextDay(day))} stays at ${after.kcal} kcal and ${after.protein} g protein.`
+    : `Carries forward until your next change.`;
+}
+
+async function saveGoalDialog() {
+  const f = $('#goalForm'), day = f.day.value;
+  const goals = { kcal: Number(f.kcal.value), protein: Number(f.protein.value) };
+  if (!day || !(goals.kcal > 0) || !(goals.protein >= 0)) { toast('Pick a day and enter calories'); return false; }
+  state.settings = f.scope.value === 'day'
+    ? setTargetsForDay(state.settings, day, goals)
+    : setTargetsFrom(state.settings, day, goals);
+  await db.setKV('settings', state.settings);
+  renderTotals();
+  if (currentView === 'calendar') renderCalendar();
+  if (currentView === 'settings') fillSettings();
+  toast(`${longDay(day)}: ${goals.kcal} kcal, ${goals.protein} g protein${f.scope.value === 'day' ? '' : ' from then on'}`);
+  return true;
+}
+
 function sayTotals() {
   const t = totals(), s = targetsFor(state.day, state.settings);
   const kl = r0(s.kcal - t.kcal), pl = r0(s.protein - t.protein);
@@ -1141,6 +1187,16 @@ function bindUI() {
   });
 
   $('#helpBtn').addEventListener('click', () => $('#helpDlg').showModal());
+
+  // targets for one day: from the ✎ on Today (the day being viewed) or from Settings (pick any date)
+  $('#editGoalsBtn').addEventListener('click', () => openGoalDialog(state.day));
+  $('#dayGoalsBtn').addEventListener('click', () => openGoalDialog(dayStr()));
+  $('#goalForm').addEventListener('input', e => (e.target.name === 'day' ? fillGoalDialog() : updateGoalPreview()));
+  $('#goalForm').addEventListener('submit', async e => {
+    if (e.submitter?.value !== 'save') return;
+    e.preventDefault();
+    if (await saveGoalDialog()) $('#goalDlg').close();
+  });
 
   $('#signInBtn').addEventListener('click', () => signIn().catch(err => {
     console.error(err);

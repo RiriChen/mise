@@ -39,6 +39,9 @@
     <!-- TODAY -->
     <section id="view-today" class="view active">
       <div class="readout" aria-live="polite">
+        <button class="edit-goals" id="editGoalsBtn" type="button" aria-label="Change targets for this day">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>
+        </button>
         <div class="meter kcal">
           <span class="label">Calories</span>
           <span class="big"><b id="kcalEaten">0</b></span>
@@ -148,7 +151,10 @@
           <label class="setting"><span class="name">Protein</span>
             <input name="protein" type="number" inputmode="numeric" min="0" step="1"><span class="unit">g</span></label>
         </div>
-        <p class="hint group-note">A change starts today and carries forward. Earlier days keep their own targets.</p>
+        <div class="group group-after">
+          <button class="setting link" id="dayGoalsBtn" type="button"><span class="name">Set targets for a specific day<small>A training day, a rest day, or fixing a past day</small></span><span class="chev" aria-hidden="true">›</span></button>
+        </div>
+        <p class="hint group-note">Changes here start today and carry forward. Earlier days keep their own targets.</p>
 
         <h2 class="group-h">Voice</h2>
         <div class="group">
@@ -203,7 +209,7 @@
           <p><b>Mise <span id="appVersion"></span></b> <span class="hint" id="appVersionDate"></span></p>
           <div class="row">
             <button class="btn" id="updateBtn" type="button">Check for updates</button>
-            <a class="btn" href="https://github.com/RiriChen/mise/commits/main" target="_blank" rel="noopener">What’s changed</a>
+            <a class="btn" href="https://github.com/RiriChen/mise/blob/main/CHANGELOG.md" target="_blank" rel="noopener">What’s changed</a>
           </div>
         </div>
       </form>
@@ -227,6 +233,29 @@
         <span class="grow"></span>
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
         <button class="btn primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Targets for one day -->
+  <dialog id="goalDlg">
+    <form id="goalForm" method="dialog" class="form">
+      <h2 id="goalDlgTitle">Targets for a day</h2>
+      <label>Day <input name="day" type="date" required></label>
+      <div class="grid2">
+        <label>Calories <input name="kcal" type="number" inputmode="numeric" min="0" step="10" required></label>
+        <label>Protein (g) <input name="protein" type="number" inputmode="numeric" min="0" step="1" required></label>
+      </div>
+      <fieldset class="basis">
+        <legend>Applies to</legend>
+        <label class="check"><input type="radio" name="scope" value="day" checked> Just this day</label>
+        <label class="check"><input type="radio" name="scope" value="on"> From this day on</label>
+      </fieldset>
+      <p class="hint" id="goalPreview"></p>
+      <div class="row end">
+        <span class="grow"></span>
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Save targets</button>
       </div>
     </form>
   </dialog>

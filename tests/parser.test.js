@@ -318,3 +318,38 @@ test('daily goals that change over time', async () => {
   const same = setTargetsFrom(s, '2026-12-04', { kcal: 2300, protein: 170 });   // no real change: nothing added
   assert.equal(same.targetHistory.length, s.targetHistory.length);
 });
+
+test('goals for one specific day, past or planned', async () => {
+  const { targetsFor, setTargetsFrom, setTargetsForDay, nextDay } = await import('../js/targets.js');
+  assert.equal(nextDay('2026-11-30'), '2026-12-01');
+  assert.equal(nextDay('2026-12-31'), '2027-01-01');
+  assert.equal(nextDay('2028-02-28'), '2028-02-29');
+  const kcal = (s, days) => days.map(d => targetsFor(d, s).kcal);
+
+  let s = { kcal: 2300, protein: 170 };
+  s = setTargetsForDay(s, '2026-12-07', { kcal: 2800, protein: 180 });      // next Monday: training day
+  assert.deepEqual(kcal(s, ['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-20']), [2300, 2800, 2300, 2300]);
+  assert.deepEqual(targetsFor('2026-12-07', s), { kcal: 2800, protein: 180 });
+
+  s = setTargetsForDay(s, '2026-11-20', { kcal: 3000, protein: 150 });      // fix a past day
+  assert.deepEqual(kcal(s, ['2026-11-19', '2026-11-20', '2026-11-21']), [2300, 3000, 2300]);
+
+  // a one-day goal inside a later "from this day on" change keeps that change after it
+  s = setTargetsFrom(s, '2026-12-10', { kcal: 2100, protein: 170 });
+  s = setTargetsForDay(s, '2026-12-12', { kcal: 2700, protein: 180 });
+  assert.deepEqual(kcal(s, ['2026-12-11', '2026-12-12', '2026-12-13']), [2100, 2700, 2100]);
+
+  // setting a day back to what it would have been anyway leaves no trace
+  const before = Object.keys(s.targetDays).length;
+  s = setTargetsForDay(s, '2026-12-15', { kcal: 2100, protein: 170 });
+  assert.equal(Object.keys(s.targetDays).length, before);
+
+  // a later "from this day on" change carries past the one-offs, which stay as they were
+  s = setTargetsFrom(s, '2026-11-01', { kcal: 2000, protein: 160 });
+  assert.deepEqual(kcal(s, ['2026-10-31', '2026-11-01', '2026-11-20', '2026-11-21', '2026-12-07', '2026-12-08']), [2300, 2000, 3000, 2000, 2800, 2000]);
+  // ...but the 12-10 change after it still takes over from then on
+  assert.deepEqual(kcal(s, ['2026-12-11', '2026-12-12', '2026-12-13']), [2100, 2700, 2100]);
+  // and setting "from" a day that had a one-off replaces that one-off
+  s = setTargetsFrom(s, '2026-12-07', { kcal: 2400, protein: 170 });
+  assert.equal(targetsFor('2026-12-07', s).kcal, 2400);
+});

@@ -72,7 +72,7 @@ The first time a device signs in, its foods and log are copied into your account
 | `js/voice.js` | Web Speech API for recognition and text-to-speech, plus auto-restart and a pause-while-speaking guard. |
 | `js/app.js` | The glue: state, rendering, events, undo/amend, wake lock. |
 | `sw.js` + `manifest.webmanifest` | What makes it installable and lets it work offline. |
-| `version.js` | The app version, shown in **Settings → About**. Bump it with every push so phones download the new code. |
+| `version.js` + `CHANGELOG.md` | The app version, shown in **Settings → About**, and what changed in each one. Bump it with every push so phones download the new code; numbering rules are at the top of the changelog. |
 
 **Key design choice: avoid AI calls.** Your phrasing is predictable, so a rule-based parser handles it for free, instantly, and offline. Your own food database answers almost every lookup, and USDA is only called the first time you use a new food. An LLM would only be useful later, as a fallback for odd phrasing.
 
