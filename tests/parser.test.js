@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse, wordsToNumbers, normalize } from '../js/parser.js';
-import { matchFood } from '../js/match.js';
+import { matchFood, pickFood, choiceLabels, rememberChoice, answerChoice } from '../js/match.js';
 import { SEED_FOODS } from '../js/foods-seed.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -375,4 +375,62 @@ test('goals for one specific day, past or planned', async () => {
   // and setting "from" a day that had a one-off replaces that one-off
   s = setTargetsFrom(s, '2026-12-07', { kcal: 2400, protein: 170 });
   assert.equal(targetsFor('2026-12-07', s).kcal, 2400);
+});
+
+test('similar foods: ask once, then remember', () => {
+  const fage = { id: 1, name: 'Greek yogurt (Fage)', kcal100: 59, protein100: 10 };
+  const chobani = { id: 2, name: 'Greek yogurt (Chobani)', kcal100: 60, protein100: 10 };
+  const milk = { id: 'u3', name: 'Whole milk', kcal100: 61, protein100: 3.2 };
+  const siggi = { id: 4, name: 'Greek yogurt (Siggi)', kcal100: 70, protein100: 11 };
+  const foods = [fage, chobani, milk];
+  const ids = r => r.map(f => f.id).sort();
+
+  assert.deepEqual(ids(pickFood('greek yogurt', foods).ask), [1, 2]);
+  const named = pickFood('chobani greek yogurt', foods);
+  assert.equal(named.ask, undefined);
+  assert.equal(named.food.id, 2);
+  assert.equal(pickFood('whole milk', foods).food.id, 'u3');
+  assert.deepEqual(pickFood('whole milk', foods).alts, []);
+  assert.equal(pickFood('turkey bacon', foods).food, null);
+
+  // answered once → remembered, with the other one offered as a switch
+  const c = rememberChoice({}, 'Greek yogurt', fage, [fage, chobani]);
+  const again = pickFood('greek yogurt', foods, c);
+  assert.equal(again.food.id, 1);
+  assert.deepEqual(again.alts.map(f => f.id), [2]);
+  assert.equal(pickFood('greek yogurts', foods, c).food.id, 1);       // same phrase after normalizing
+
+  // remembered food deleted → asks again (here only one is left, so no question)
+  assert.equal(pickFood('greek yogurt', [chobani, siggi], c).ask.length, 2);
+  // a new similar food joins → asks once more
+  assert.equal(pickFood('greek yogurt', [...foods, siggi], c).ask.length, 3);
+
+  // cloud ids are strings
+  const a = { ...fage, id: 'a' }, b = { ...chobani, id: 'b' };
+  const cs = rememberChoice({}, 'greek yogurt', b, [a, b]);
+  assert.equal(pickFood('greek yogurt', [a, b], cs).food.id, 'b');
+
+  assert.deepEqual(choiceLabels([fage, chobani]), ['Fage', 'Chobani']);
+  assert.deepEqual(choiceLabels([{ name: 'Fage 0% Greek yogurt' }, { name: 'Chobani Greek yogurt' }]), ['Fage 0%', 'Chobani']);
+  assert.deepEqual(choiceLabels([{ name: 'Oat milk' }, { name: 'Oat milk' }]), ['Oat milk', 'Oat milk']);
+  assert.deepEqual(choiceLabels([{ name: 'Greek yogurt, nonfat plain' }, fage]), ['nonfat plain', 'Fage']);
+
+  assert.equal(answerChoice('fage', [fage, chobani]).id, 1);
+  assert.equal(answerChoice('the chobani one', [fage, chobani]).id, 2);
+  assert.equal(answerChoice('200 g chicken', [fage, chobani]), null);
+  assert.equal(answerChoice('greek yogurt', [fage, chobani]), null);    // still a tie
+});
+
+test('similar foods: other versions of the same item count, different foods do not', () => {
+  const seed = SEED_FOODS.map((f, i) => ({ ...f, id: i + 1 }));
+  const fage = { id: 101, name: 'Greek yogurt (Fage)', kcal100: 54, protein100: 10 };
+  const chobani = { id: 102, name: 'Greek yogurt (Chobani)', kcal100: 63, protein100: 11 };
+  const foods = [...seed, fage, chobani];
+  const asked = q => (pickFood(q, foods).ask || []).map(f => f.name).sort();
+  assert.deepEqual(asked('greek yogurt'), ['Greek yogurt (Chobani)', 'Greek yogurt (Fage)', 'Greek yogurt, nonfat plain']);
+  assert.deepEqual(asked('rice'), ['White rice (cooked)', 'White rice (dry)']);
+  // said enough to tell them apart, or not the same item: no question
+  for (const q of ['cooked rice', 'grilled chicken', 'butter', 'potato', 'peanut butter', 'olive oil', 'fage greek yogurt']) {
+    assert.equal(pickFood(q, foods).ask, undefined, q);
+  }
 });

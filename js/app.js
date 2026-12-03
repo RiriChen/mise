@@ -10,7 +10,7 @@ import * as db from './store.js';
 import { startFirebase, signIn, signOut, migrateLocalData, createCloudStore } from './cloud.js';
 import { firebaseConfig } from './firebase-config.js';
 import { parse } from './parser.js';
-import { matchFood, rankFoods } from './match.js';
+import { rankFoods, pickFood, choiceLabels, rememberChoice, answerChoice } from './match.js';
 import { searchUSDA } from './usda.js';
 import { Voice, speak, voiceSupported } from './voice.js';
 import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
@@ -33,6 +33,7 @@ const state = {
   settings: { ...DEFAULT_SETTINGS },
   undo: [],          // stack of arrays of entry ids (one array per logged phrase)
   pending: [],       // parsed items whose food isn't in the database yet
+  ask: [],           // items where similar foods tied: [{ item, candidates }], waiting for "which one?"
   batch: null,       // meal-prep batch being cooked: { name, day, items } (batch.js); kept on this device
   user: null,        // { uid, email } when signed in to sync
   sync: { configured: false, pending: false, offline: false, error: '' },
@@ -148,6 +149,7 @@ async function switchUser(user) {
   await fillSeedNutrients();
   state.undo = [];
   state.pending = [];
+  state.ask = [];
   if (ready) await reloadAll();
 }
 
@@ -228,6 +230,7 @@ function render() {
   renderDay();
   renderTotals();
   renderEntries();
+  renderAsk();
   renderPending();
   renderBatch();
   renderMeals();
@@ -266,11 +269,20 @@ function setBar(sel, v, target) {
   el.classList.toggle('over', sel === '#kcalBar' && v > target);
 }
 
+// "Not Fage?" under an entry picked from similar foods; tapped, it lists the others
+let switchOpen = null;
+function switchChip(e) {
+  const c = entryChoice(e);
+  if (!c) return '';
+  if (switchOpen !== String(e.id)) return `<button class="chip switch" data-switch="${esc(String(e.id))}">Not ${esc(c.label)}?</button>`;
+  return `<span class="switch-to">${c.alts.map(a => `<button class="chip switch" data-switch="${esc(String(e.id))}" data-to="${esc(String(a.food.id))}">${esc(a.label)}</button>`).join('')}</span>`;
+}
+
 function renderEntries() {
   const list = $('#entries');
   list.innerHTML = state.entries.map(e => `
     <li>
-      <div class="what">${esc(e.name)}<small>${e.servingsOnly && e.servings != null ? `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'}` : `${r1(e.grams)} g`} · ${new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></div>
+      <div class="what">${esc(e.name)}<small>${e.servingsOnly && e.servings != null ? `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'}` : `${r1(e.grams)} g`} · ${new Date(e.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small>${switchChip(e)}</div>
       <div class="nums">${r0(e.kcal)} kcal<span class="p">${r1(e.protein)} g protein</span></div>
       <button class="x" data-del="${e.id}" aria-label="Delete ${esc(e.name)}">×</button>
     </li>`).join('');
@@ -293,6 +305,77 @@ function renderPending() {
       <button class="btn" data-act="skip">Skip</button>
     </div>
     <ul class="usda-list" id="usdaList"></ul>`;
+}
+
+// ---------- "which one?" (similar foods tied: match.js pickFood) ----------
+function askAmount(item) {
+  return item.grams != null ? `${r1(item.grams)} g` : `${r1(item.servings)} serving${item.servings === 1 ? '' : 's'}`;
+}
+
+function renderAsk() {
+  const box = $('#ask');
+  const q = state.ask[0];
+  if (!q) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  const labels = choiceLabels(q.candidates);
+  box.innerHTML = `
+    <h3>Which ${esc(q.item.food)}? <span class="muted">(${esc(askAmount(q.item))})</span></h3>
+    <div class="hint">Per 100 g. Pick once and it’s remembered; you can switch it on the log later.${state.ask.length > 1 ? ` ${state.ask.length - 1} more to pick.` : ''}</div>
+    <div class="choices">
+      ${q.candidates.map((f, i) => `<button class="btn" data-pick="${esc(String(f.id))}">${esc(labels[i])}<small>${r0(f.kcal100)} kcal · ${r1(f.protein100)} g protein</small></button>`).join('')}
+      <button class="btn" data-act="skip-ask">Skip</button>
+    </div>`;
+}
+
+function askAloud() {
+  const q = state.ask[0];
+  if (!q) return;
+  const labels = choiceLabels(q.candidates);
+  const list = labels.length === 2 ? labels.join(' or ') : `${labels.slice(0, -1).join(', ')}, or ${labels.at(-1)}`;
+  say(`Which ${q.item.food}: ${list}?`, `Which ${q.item.food}? Tap or say one.`);
+}
+
+async function resolveAsk(food) {
+  const q = state.ask.shift();
+  if (!q) return;
+  state.settings = { ...state.settings, foodChoices: rememberChoice(state.settings.foodChoices, q.item.food, food, q.candidates) };
+  await db.setKV('settings', state.settings);
+  await logItems([{ ...q.item, foodObj: food, alts: q.candidates.filter(f => f !== food) }], {});
+  if (state.ask.length) askAloud();
+}
+
+/** For an entry picked from similar foods: its food's short label and the alternatives still around. */
+function entryChoice(e) {
+  const alts = (e.alts || []).map(id => state.foods.find(f => String(f.id) === String(id))).filter(Boolean);
+  if (!alts.length) return null;
+  const current = state.foods.find(f => String(f.id) === String(e.foodId)) ?? { id: e.foodId, name: e.name };
+  const labels = choiceLabels([current, ...alts]);
+  return { label: labels[0], alts: alts.map((food, i) => ({ food, label: labels[i + 1] })) };
+}
+
+/** "Not Fage?": move a logged entry to another of the similar foods, and remember that instead. */
+async function switchEntry(entry, food) {
+  let grams = entry.grams, servings = entry.servings ?? null;
+  if (servings != null && food.servingG) grams = servings * food.servingG;
+  else if (food.batch && !food.batch.cookedG) {
+    if (servings == null) return say(`${spokenName(food.name)} is logged in servings. Delete this and say 1 serving ${spokenName(food.name)}.`);
+  } else servings = null;
+  const oldFood = state.foods.find(f => String(f.id) === String(entry.foodId));
+  const alts = [entry.foodId, ...(entry.alts || [])].filter(id => String(id) !== String(food.id));
+  const updated = { ...makeEntry(food, grams, servings), id: entry.id, ts: entry.ts, day: entry.day, alts, said: entry.said };
+  await db.putEntry(updated);
+  await adjustEaten(entry.foodId, -entry.grams);
+  await adjustEaten(food.id, updated.grams);
+  if (oldFood) await db.putFood({ ...oldFood, useCount: Math.max(0, (oldFood.useCount || 0) - 1) });
+  await db.putFood({ ...food, useCount: (food.useCount || 0) + 1, lastUsed: Date.now() });
+  if (entry.said) {
+    const tied = [food, ...alts.map(id => state.foods.find(f => String(f.id) === String(id))).filter(Boolean)];
+    state.settings = { ...state.settings, foodChoices: rememberChoice(state.settings.foodChoices, entry.said, food, tied) };
+    await db.setKV('settings', state.settings);
+  }
+  await refresh();
+  const changed = { ...updated, food };
+  say(`Changed to ${amountText(changed, { spoken: true })}.`, `Changed to ${amountText(changed, { spoken: false })} · ${macroText(updated.kcal, updated.protein)}.`);
 }
 
 // where a food came from, in words people use. Starter foods get no tag: on most rows it was just noise.
@@ -336,6 +419,11 @@ function renderFoods() {
 
 // ---------- logging ----------
 async function handleText(text, { fromVoice = false, strict = false } = {}) {
+  // a "which one?" card is up: an answer naming one of its foods settles it
+  if (state.ask.length) {
+    const food = answerChoice(text, state.ask[0].candidates);
+    if (food) return resolveAsk(food);
+  }
   const intents = parse(text, { strict });
   if (!intents.length) {
     if (!strict) toast(`Couldn’t find a food in “${text}”`);
@@ -364,11 +452,18 @@ const BATCH_ID = 'batch:';
 const isBatchId = id => typeof id === 'string' && id.startsWith(BATCH_ID);
 
 async function logItems(items, { fromVoice }) {
-  const batch = [], said = [], missing = [], intoBatch = [];
+  const batch = [], said = [], missing = [], intoBatch = [], asked = [];
   for (const item of items) {
     // match against everything first: if the best match is a finished meal, say so rather
     // than falling through to a similar ingredient ("chicken rice bowls" → chicken breast)
-    const best = item.foodObj ?? matchFood(item.food, state.foods);
+    let picked = item.foodObj ? { food: item.foodObj, alts: item.alts || [] }
+      : pickFood(item.food, state.foods, state.settings.foodChoices);
+    if (picked.ask) {
+      const candidates = picked.ask.filter(f => !isFinishedBatch(f));
+      if (candidates.length > 1) { asked.push({ item, candidates }); continue; }
+      picked = { food: candidates[0] ?? picked.ask[0], alts: [] };
+    }
+    const best = picked.food;
     if (best && isFinishedBatch(best)) {
       say(`${spokenName(best.name)} is all eaten. To log more, open it in Meals and mark it not finished.`);
       toast(`${best.name} is finished (Meals tab)`);
@@ -389,6 +484,8 @@ async function logItems(items, { fromVoice }) {
       continue;
     }
     const entry = makeEntry(food, grams, item.grams == null ? item.servings : null);
+    const alts = picked.alts.filter(f => !isFinishedBatch(f));
+    if (alts.length) Object.assign(entry, { alts: alts.map(f => f.id), said: item.food });   // for the switch chip
     if (state.batch) {
       entry.id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       state.batch.items.push(entry);
@@ -407,6 +504,8 @@ async function logItems(items, { fromVoice }) {
   }
   if (batch.length) state.undo.push(batch);
   if (missing.length) state.pending.push(...missing);
+  const askNow = asked.length && !state.ask.length;
+  if (asked.length) state.ask.push(...asked);
   if (intoBatch.length) await saveBatch();
   await refresh();
 
@@ -430,6 +529,7 @@ async function logItems(items, { fromVoice }) {
     say(`${said.map(e => amountText(e, { spoken: true })).join(', ')}.`, `Logged ${said.length} items · ${macroText(k, p)}.`);
   }
   if (missing.length) say(`I don't know ${missing.map(m => m.food).join(' or ')} yet. Add it on screen.`);
+  if (askNow) askAloud();
   if (said.length) toast(`Logged ${said.map(e => e.name).join(', ')}`);
 }
 
@@ -494,7 +594,8 @@ async function amendLast(amend) {
     if (!food.servingG) return say(`${spokenName(food.name)} has no serving size.`);
     grams = servings * food.servingG;
   }
-  const updated = { ...makeEntry(food, grams, servings), id: entry.id, ts: entry.ts, day: entry.day };
+  const updated = { ...makeEntry(food, grams, servings), id: entry.id, ts: entry.ts, day: entry.day,
+    ...(entry.alts && { alts: entry.alts, said: entry.said }) };   // keep the "Not Fage?" switch
   if (inBatch) {
     state.batch.items = state.batch.items.map(i => (i.id === entry.id ? updated : i));
     await saveBatch();
@@ -1024,7 +1125,9 @@ function say(text, shown = text) {
 // servings say servings; everything else says grams, like before.
 function amountText(e, { spoken }) {
   const inServings = e.servings != null && (e.servingsOnly || e.food?.batch);
-  const name = spoken ? spokenName(e.name) : e.name;
+  // picked from similar foods: say which one ("Greek yogurt, Fage"), since spokenName drops the brackets
+  const which = spoken && e.alts?.length ? entryChoice(e)?.label : null;
+  const name = spoken ? spokenName(e.name) + (which && !spokenName(e.name).includes(which) ? `, ${which}` : '') : e.name;
   if (inServings) return `${r1(e.servings)} serving${e.servings === 1 ? '' : 's'} ${name}`;
   return spoken ? `${r0(e.grams)} grams ${name}` : `${r1(e.grams)} g ${name}`;
 }
@@ -1112,6 +1215,14 @@ function bindUI() {
 
   // ids are numbers on this device's database and text in the synced account: compare as text
   $('#entries').addEventListener('click', async e => {
+    const sw = e.target.closest('[data-switch]');
+    if (sw) {
+      const entry = state.entries.find(x => String(x.id) === sw.dataset.switch);
+      const to = sw.dataset.to && state.foods.find(f => String(f.id) === sw.dataset.to);
+      if (entry && to) { switchOpen = null; await switchEntry(entry, to); }
+      else { switchOpen = switchOpen === sw.dataset.switch ? null : sw.dataset.switch; renderEntries(); }
+      return;
+    }
     const key = e.target.closest('[data-del]')?.dataset.del;
     const entry = key && state.entries.find(x => String(x.id) === key);
     if (!entry) return;
@@ -1119,6 +1230,13 @@ function bindUI() {
     await adjustEaten(entry.foodId, -entry.grams);
     state.undo = state.undo.map(b => b.filter(x => x !== entry.id)).filter(b => b.length);
     await refresh();
+  });
+
+  $('#ask').addEventListener('click', async e => {
+    const id = e.target.closest('[data-pick]')?.dataset.pick;
+    const food = id && state.ask[0]?.candidates.find(f => String(f.id) === id);
+    if (food) return resolveAsk(food);
+    if (e.target.closest('[data-act=skip-ask]')) { state.ask.shift(); renderAsk(); if (state.ask.length) askAloud(); }
   });
 
   $('#pending').addEventListener('click', async e => {

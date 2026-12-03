@@ -5,4 +5,4 @@
 // you can do/see/record or a redesign, major = only when old data/backups break. Keep
 // package.json in step (a test checks), add a CHANGELOG.md entry, and tag the commit vX.Y.Z.
 // A classic script (not a module) so both the page and sw.js (importScripts) can load it.
-self.MISE_VERSION = { version: '1.11.0', date: '2026-12-03' };
+self.MISE_VERSION = { version: '1.12.0', date: '2026-12-03' };

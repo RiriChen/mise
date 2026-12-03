@@ -102,3 +102,72 @@ export function rankFoods(query, foods) {
 export function matchFood(query, foods) {
   return rankFoods(query, foods)[0]?.food || null;
 }
+
+// ---------- "which one?": similar foods that tie ----------
+// When a phrase matches several foods almost equally (same yogurt, different brands), the app
+// asks once and remembers the answer per phrase in settings.foodChoices:
+//   { [normName(phrase)]: { id, among: [ids that tied then] } }
+// It asks again only if the remembered food is gone or a new food joins the tie.
+
+const TIE = 0.02, MAX_CHOICES = 3;
+const sameId = (a, b) => String(a) === String(b);
+
+/** { food, alts } when settled (alts = the other tied foods, for a switch), or { ask: foods }. */
+export function pickFood(query, foods, choices = {}) {
+  const ranked = rankFoods(query, foods);
+  if (!ranked.length) return { food: null, alts: [] };
+  // tied: scores within TIE, or another version of the same item: same name before any bracket
+  // or comma, and its own words cover everything said. So "greek yogurt" puts the plain one next
+  // to Fage and Chobani, and "rice" asks cooked or dry; but "butter" never asks about peanut
+  // butter, and "grilled chicken" never asks about raw chicken (it doesn't say "grilled").
+  const base = f => normName(String(f.name).split(/[(,]/)[0]);
+  const said = normName(query).split(' ');
+  const topBase = base(ranked[0].food);
+  const sameItem = f => base(f) === topBase &&
+    said.every(w => foodVocab([f.name, ...(f.aliases || [])]).has(w));
+  const tied = ranked.filter((r, i) => i === 0 || ranked[0].score - r.score <= TIE || sameItem(r.food))
+    .slice(0, MAX_CHOICES).map(r => r.food);
+  if (tied.length === 1) return { food: tied[0], alts: [] };
+  const memo = choices?.[normName(query)];
+  const food = memo && tied.find(f => sameId(f.id, memo.id));
+  const known = food && tied.every(f => (memo.among || []).some(id => sameId(id, f.id)));
+  if (!known) return { ask: tied };
+  return { food, alts: tied.filter(f => f !== food) };
+}
+
+/** A new foodChoices object with this phrase settled on `food`; `tied` are the foods it was picked from. */
+export function rememberChoice(choices, query, food, tied) {
+  return { ...(choices || {}), [normName(query)]: { id: food.id, among: tied.map(f => f.id) } };
+}
+
+/** What tells the foods apart: the words their names don't share ("Fage", "Chobani"). */
+export function choiceLabels(foods) {
+  const words = foods.map(f => String(f.name).split(/[\s(),]+/).filter(Boolean));
+  const same = i => words.every(w => w[i] !== undefined && w[i].toLowerCase() === words[0][i].toLowerCase());
+  let lead = 0;
+  while (lead < Math.min(...words.map(w => w.length)) && same(lead)) lead++;
+  const rev = words.map(w => [...w].reverse());
+  let tail = 0;
+  while (tail < Math.min(...words.map(w => w.length)) - lead &&
+         rev.every(w => w[tail].toLowerCase() === rev[0][tail].toLowerCase())) tail++;
+  return foods.map((f, i) => {
+    const label = words[i].slice(lead, words[i].length - tail).join(' ');
+    return label || f.name;
+  });
+}
+
+// words people add around an answer: "the Chobani one", "I had Fage please"
+const ANSWER_FILLER = /\b(one|that|this|it|please|i|had|ate|want|pick|use|go|with|the)\b/g;
+
+/** The candidate a spoken or typed answer names, or null if it names none (or several equally). */
+export function answerChoice(text, candidates) {
+  const q = String(text).toLowerCase().replace(ANSWER_FILLER, ' ').trim();
+  if (!q) return null;
+  const labels = choiceLabels(candidates);
+  const scored = candidates
+    .map((food, i) => ({ food, score: Math.max(similarity(q, labels[i]), similarity(q, food.name)) }))
+    .sort((a, b) => b.score - a.score);
+  if (scored[0].score < MATCH_THRESHOLD) return null;
+  if (scored[1] && scored[0].score - scored[1].score <= TIE) return null;
+  return scored[0].food;
+}
