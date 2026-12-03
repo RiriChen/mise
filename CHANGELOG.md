@@ -10,6 +10,10 @@ What changed in each version of Mise, newest first. The version shows in **Setti
 
 Each release is one push, tagged `vX.Y.Z` in git. Some early versions used the wrong number for their kind of change. They're marked below but keep their numbers, because phones name their offline copy after the version.
 
+## 1.11.0 (Dec 3, 2026)
+- The Foods tab is sorted A–Z with letter headings. Switch to **Most used** at the top; the choice is remembered on each device.
+- Fixed: a longer name that contains a known food no longer gets logged as that food. "Mango coconut sticky rice drink" was logged as white rice, and "brown rice", "banana bread" and "chicken thigh" had the same problem. Now you get the "New food" card to add it once. Describing words still work ("grilled chicken breast", "large eggs").
+
 ## 1.10.1 (Nov 30, 2026)
 - Spoken confirmations say just the item and amount ("150 grams white rice"). Calories and protein show on screen instead, with units ("4.1 g protein", not "4 protein"). "What's my total" still reads out the numbers.
 

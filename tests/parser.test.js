@@ -83,6 +83,29 @@ test('matches against the seed database', () => {
   assert.equal(name('turkey bacon'), null);
 });
 
+test('a short alias inside a longer phrase does not swallow it', () => {
+  const foods = SEED_FOODS.map((f, i) => ({ ...f, id: i + 1 }));
+  const name = q => matchFood(q, foods)?.name ?? null;
+  // extra words that name a different food → no match, so it goes to the label/USDA flow
+  assert.equal(name('mango coconut sticky rice drink from heytea'), null);
+  assert.equal(name('brown rice'), null);
+  assert.equal(name('banana bread'), null);
+  assert.equal(name('egg fried rice'), null);
+  assert.equal(name('chicken noodle soup'), null);
+  assert.equal(name('chicken thigh skin on'), null);
+  // extra words that only describe size, cooking or amount still match
+  assert.equal(name('grilled chicken breast'), 'Chicken breast (cooked)');
+  assert.equal(name('scrambled eggs'), 'Egg, whole');
+  assert.equal(name('large eggs'), 'Egg, whole');
+  assert.equal(name('some rice'), 'White rice (cooked)');
+  assert.equal(name('fresh broccoli'), 'Broccoli (raw)');
+  // once saved, the drink matches itself, with or without the shop
+  const drink = { id: 99, name: 'Mango coconut sticky rice drink (Heytea)', kcal100: 60, protein100: 0.5 };
+  const withDrink = [...foods, drink];
+  assert.equal(matchFood('mango coconut sticky rice drink from heytea', withDrink)?.id, 99);
+  assert.equal(matchFood('mango sticky rice drink', withDrink)?.id, 99);
+});
+
 test('fractions', () => {
   assert.equal(normalize('3/4 lb beef'), '0.75 lb beef');
   assert.equal(normalize('1 1/2 lb salmon'), '1.5 lb salmon');

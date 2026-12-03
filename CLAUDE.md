@@ -9,9 +9,10 @@ Mise is a voice-first calorie and protein logger for cooking with a kitchen scal
 ## Commands
 
 ```bash
-python3 -m http.server 8000                      # serve at http://localhost:8000 (npm start does the same)
-node --test                                      # run all tests (npm test)
+npm start                                        # python3 -m http.server 8000 → http://localhost:8000
+npm test                                         # node --test: runs all tests
 node --test --test-name-pattern="quantity last"  # run one test by name
+firebase emulators:start --only auth,firestore --project demo-mise   # sync testing (needs Java); then open /?emulator
 ```
 
 Voice recognition needs a secure origin: `https://` or `http://localhost`. The service worker is skipped on `file:`. The app is deployed as static files (GitHub Pages, from the repo root).
@@ -20,12 +21,12 @@ Voice recognition needs a secure origin: `https://` or `http://localhost`. The s
 
 Each phrase, typed or spoken, goes through this path:
 
-`voice.js` (or the text box) → `app.js handleText()` → `parser.js parse()` → intents → `match.js matchFood()` against the user's local food DB → `db.js putEntry()` → spoken confirmation
+`voice.js` (or the text box) → `app.js handleText()` → `parser.js parse()` → intents → `match.js matchFood()` against the user's local food DB → `store.js putEntry()` (imported as `db` in `app.js`) → spoken confirmation
 
-- **`parser.js`, `match.js`, `migrate.js`, `nutrients.js`, `batch.js` and `calendar.js` are pure.** They have no DOM, no IndexedDB and no network access, so they run under `node --test` (`tests/parser.test.js`). Keep them that way. Parsing-sensitive logic belongs in these files, with a test for it.
+- **`parser.js`, `match.js`, `migrate.js`, `nutrients.js`, `batch.js`, `calendar.js` and `targets.js` are pure.** They have no DOM, no IndexedDB and no network access, so they run under `node --test`. All tests live in the one file `tests/parser.test.js`, whatever module they cover. Keep them that way. Parsing-sensitive logic belongs in these files, with a test for it.
 - **The parser is rule-based, not an LLM, on purpose.** It's free, instant and works offline. The pipeline is: normalize (also turns `3/4`, `1 1/2`, `½` into decimals) → number words and fraction words to digits (`wordsToNumbers`) → `combineMass` (joins "1 lb 4 oz" and "a pound and a half" into one amount, which must run before the split on "and") → command regexes (undo / stop / amend / total) → split on `, and plus with then` → `parseItem`. An item is either `{food, grams}` (mass units, where `ml` counts as grams) or `{food, servings}`. Servings are converted using the food's `servingG` in `app.js logItems`.
 - **Strict mode** (`parse(text, {strict:true})`) is used in cooking mode, which listens continuously. It drops segments without a number, so background talk doesn't get logged.
-- **How matching works:** the phrase is scored against the food's name and aliases with `similarity()`. Results below `MATCH_THRESHOLD` (0.7) are dropped. Near-ties go to the food with the higher `useCount`. When nothing matches, the item becomes a "pending" card. From there the user can add the food from its label, or do one USDA lookup (`usda.js`), and the food is then saved locally for good.
+- **How matching works:** the phrase is scored against the food's name and aliases with `similarity()`. Results below `MATCH_THRESHOLD` (0.7) are dropped. A food whose name or alias is wholly inside a longer phrase only matches if the phrase's other words are `MODIFIERS` (size, cooking, amount) or words in that food's own names, so "brown rice" or "mango sticky rice drink" don't land on the alias "rice". raw/cooked/dry are deliberately not modifiers, because they change the values per gram. The spelling fallback requires each word to be a near miss of a name word. Near-ties go to the food with the higher `useCount`. When nothing matches, the item becomes a "pending" card. From there the user can add the food from its label, or do one USDA lookup (`usda.js`), and the food is then saved locally for good.
 - **Data model** (`db.js`, IndexedDB `mise` v1): the stores are `foods` (values per 100 g), `entries` (indexed by `day` 'YYYY-MM-DD') and `kv` (`settings`, `seeded`). Each entry stores **snapshot** `kcal`/`protein` computed when it was logged. Editing a food later doesn't change past entries. `amendLast` recomputes the entry from the current food. Any schema change needs a `VERSION` bump plus handling in `onupgradeneeded`. Also keep `exportAll`/`importAll` (JSON backup) in sync with it.
 - **Seed foods** (`foods-seed.js`) are loaded only once, on first run, which is gated by the `kv.seeded` flag. Editing the seed list doesn't affect existing installs.
 - **Storage goes through `store.js`**, never `db.js` directly. Signed out, it forwards to `db.js` (this device's IndexedDB, numeric autoincrement ids). Signed in, it forwards to the cloud store from `cloud.js`: Firestore `users/{uid}/foods|entries` and `users/{uid}/meta/settings`, with ids as UUID strings. Compare ids as `String(id)`, because both kinds exist.
@@ -46,18 +47,7 @@ Each phrase, typed or spoken, goes through this path:
 
 ## Releases
 
-Every push to `main` is a release, and Pages deploys it within about a minute. Follow this standard (adopted at 1.10.0):
-
-- **Version numbers:**
-  - **patch** (1.10.0 → 1.10.1): a fix or adjustment to something that exists, such as a bug, wording, styling, or removing something
-  - **minor** (→ 1.11.0): something new to do, see or record (feature, screen, voice command, setting, data field), or a redesign that moves things
-  - **major** (→ 2.0.0): only when old data or backups break, or for a rebuild
-- **Each release, in one commit:**
-  1. Bump `version.js` (version and the ship date) and `package.json` together. A test checks they match.
-  2. Add a plain-language entry at the top of `CHANGELOG.md`, which Settings → What's changed opens.
-  3. End the commit subject with `(x.y.z)`.
-  4. Tag the commit `vX.Y.Z`, then push the commit and the tag.
-- Never renumber a shipped version. Phones name their offline cache after it.
+Every push to `main` is a release, and Pages deploys it within about a minute. Follow the `release` skill (`.claude/skills/release/SKILL.md`) for version numbers and the release commit. Never renumber a shipped version. Phones name their offline cache after it.
 
 ## Gotchas
 

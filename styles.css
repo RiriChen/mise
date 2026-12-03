@@ -242,6 +242,12 @@ fieldset.basis { margin-bottom: 14px; }
 .segmented label:has(input:checked) { background: var(--accent); color: #fff; }
 .segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
 .segmented label { min-height: 44px; line-height: 44px; }
+.segmented.compact { margin: 10px 0 0; border-radius: 10px; }
+.segmented.compact[hidden] { display: none; }
+.segmented.compact label { min-height: 36px; line-height: 36px; font-size: 14px; }
+#foodList li.letter-h { cursor: default; min-height: 0; padding: 5px 16px; font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .06em;
+  background: color-mix(in srgb, var(--ink) 4%, transparent); }
+#foodList li.letter-h:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 
 /* section headings: a count rides along as a small number, not a dotted suffix */
 .section-h .count { margin-left: 6px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 99px; padding: 0 8px; }

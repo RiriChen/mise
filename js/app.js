@@ -298,16 +298,40 @@ function renderPending() {
 // where a food came from, in words people use. Starter foods get no tag: on most rows it was just noise.
 const SOURCE_TAGS = { usda: 'USDA', label: 'Yours' };
 
+// Foods tab order: 'az' (default, with letter headings) or 'used'. Per device, like the theme.
+const FOOD_SORT_KEY = 'mise-food-sort';
+function foodSort() {
+  try { return localStorage.getItem(FOOD_SORT_KEY) === 'used' ? 'used' : 'az'; } catch { return 'az'; }
+}
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+const letterOf = f => {
+  const c = f.name.trim().charAt(0).normalize('NFD').charAt(0).toUpperCase();
+  return /[A-Z]/.test(c) ? c : '#';
+};
+
 function renderFoods() {
   const q = $('#foodSearch').value.trim();
+  const sort = foodSort();
+  $('#foodSort').hidden = !!q;                                     // search results are ranked by match
+  for (const r of document.querySelectorAll('#foodSort input')) r.checked = r.value === sort;
   const ingredients = state.foods.filter(f => !f.batch);           // batches live in the Meals tab
-  const foods = q ? rankFoods(q, ingredients).map(r => r.food) : [...ingredients].sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || a.name.localeCompare(b.name));
-  $('#foodList').innerHTML = foods.map(f => `
+  const foods = q ? rankFoods(q, ingredients).map(r => r.food)
+    : sort === 'used' ? [...ingredients].sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || byName(a, b))
+    : [...ingredients].sort(byName);
+  let letter = null;
+  $('#foodList').innerHTML = foods.map(f => {
+    let head = '';
+    if (!q && sort === 'az' && letterOf(f) !== letter) {
+      letter = letterOf(f);
+      head = `<li class="letter-h" aria-hidden="true">${letter}</li>`;
+    }
+    return head + `
     <li data-food="${f.id}">
       <div class="what">${esc(f.name)}${SOURCE_TAGS[f.source] ? `<span class="tag">${SOURCE_TAGS[f.source]}</span>` : ''}
         <small>${[f.servingG ? `1 ${esc(f.servingName || 'serving')} = ${r1(f.servingG)} g` : '', f.aliases?.length ? esc(f.aliases.join(', ')) : ''].filter(Boolean).join(' · ') || 'per 100 g'}</small></div>
       <div class="nums">${r0(f.kcal100)} kcal<span class="p">${r1(f.protein100)} g protein</span></div>
-    </li>`).join('') || `<p class="empty">No foods match “${esc(q)}”.</p>`;
+    </li>`;
+  }).join('') || `<p class="empty">No foods match “${esc(q)}”.</p>`;
 }
 
 // ---------- logging ----------
@@ -1127,6 +1151,10 @@ function bindUI() {
 
   // foods
   $('#foodSearch').addEventListener('input', renderFoods);
+  $('#foodSort').addEventListener('change', e => {
+    try { localStorage.setItem(FOOD_SORT_KEY, e.target.value); } catch {}
+    renderFoods();
+  });
   $('#addFoodBtn').addEventListener('click', () => openFoodDialog());
   $('#foodList').addEventListener('click', e => {
     const key = e.target.closest('[data-food]')?.dataset.food;

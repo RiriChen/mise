@@ -137,6 +137,10 @@
         <input id="foodSearch" type="search" placeholder="Search your foods" aria-label="Search foods">
         <button class="btn primary" id="addFoodBtn" type="button">Add food</button>
       </div>
+      <div class="segmented compact" id="foodSort" role="radiogroup" aria-label="Sort foods">
+        <label><input type="radio" name="foodSort" value="az"> A–Z</label>
+        <label><input type="radio" name="foodSort" value="used"> Most used</label>
+      </div>
       <p class="hint">Ingredients and packaged foods, per 100 g. Cooked meals are in Meals.</p>
       <ul id="foodList" class="foods"></ul>
     </section>
