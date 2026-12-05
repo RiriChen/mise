@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse, wordsToNumbers, normalize } from '../js/parser.js';
-import { matchFood, pickFood, choiceLabels, rememberChoice, answerChoice } from '../js/match.js';
+import { matchFood, searchFoods, pickFood, choiceLabels, rememberChoice, answerChoice } from '../js/match.js';
 import { SEED_FOODS } from '../js/foods-seed.js';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -433,4 +433,32 @@ test('similar foods: other versions of the same item count, different foods do n
   for (const q of ['cooked rice', 'grilled chicken', 'butter', 'potato', 'peanut butter', 'olive oil', 'fage greek yogurt']) {
     assert.equal(pickFood(q, foods).ask, undefined, q);
   }
+});
+
+test('food search finds partial words', () => {
+  const foods = [...SEED_FOODS.map((f, i) => ({ ...f, id: i + 1 })),
+    { id: 101, name: 'Greek yogurt (Fage)', kcal100: 54, protein100: 10 },
+    { id: 102, name: 'Strawberries', kcal100: 32, protein100: 0.7 }];
+  const names = q => searchFoods(q, foods).map(f => f.name);
+  // the start of a word
+  assert.ok(names('chick').length >= 3);
+  assert.ok(names('chick').every(n => /chicken/i.test(n)));
+  assert.deepEqual(names('yog').sort(), ['Greek yogurt (Fage)', 'Greek yogurt, nonfat plain']);
+  assert.ok(names('ri').includes('White rice (cooked)'));
+  // several partial words, any order
+  assert.deepEqual(names('gr yog fa'), ['Greek yogurt (Fage)']);
+  assert.deepEqual(names('breast cook'), ['Chicken breast (cooked)']);
+  // inside a word, plurals, aliases, brands in brackets
+  assert.deepEqual(names('berry'), ['Strawberries']);
+  assert.ok(names('eggs').includes('Egg, whole'));
+  assert.ok(names('evoo').includes('Olive oil'));            // alias
+  assert.deepEqual(names('fage'), ['Greek yogurt (Fage)']);
+  // misspelled whole words still work
+  assert.ok(names('brocoli').includes('Broccoli (raw)'));
+  // best first: name starting with what you typed beats a match later in the name
+  assert.equal(names('butter')[0], 'Butter');
+  assert.equal(names('pot')[0], 'Potato (raw)');
+  // nothing silly
+  assert.deepEqual(names('xyz'), []);
+  assert.deepEqual(names('  '), []);
 });

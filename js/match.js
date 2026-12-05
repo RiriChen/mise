@@ -171,3 +171,36 @@ export function answerChoice(text, candidates) {
   if (scored[1] && scored[0].score - scored[1].score <= TIE) return null;
   return scored[0].food;
 }
+
+// ---------- Foods tab search ----------
+// Not the logging matcher: that one has to settle on one food from a whole phrase, so it only
+// takes strong whole-word matches. Search should show anything you might mean while you type:
+// "chick" → chicken, "gr yog fa" → Greek yogurt (Fage), "berry" → strawberries.
+
+/** Foods for a search box, best first: name match, then the start of words, then inside words, then typos. */
+export function searchFoods(query, foods) {
+  const q = normName(query);
+  if (!q) return [];
+  const qw = q.split(' ');
+  const words = s => normName(s).split(' ').filter(Boolean);
+  const startsAll = ws => qw.every(w => ws.some(x => x.startsWith(w)));
+  const fuzzy = new Map(rankFoods(query, foods).map(r => [r.food, r.score]));
+  const tier = food => {
+    const name = normName(food.name);
+    if (name === q) return 5;
+    if (name.startsWith(q)) return 4;
+    const nameWords = words(food.name);
+    if (startsAll(nameWords)) return 3;
+    const all = [...nameWords, ...(food.aliases || []).flatMap(words)];
+    if (startsAll(all)) return 2;
+    // inside a word ("berry" in strawberries), but not for 1–2 letters: "fa" shouldn't find "nonfat"
+    if (qw.every(w => all.some(x => x.startsWith(w) || (w.length >= 3 && x.includes(w))))) return 1;
+    return fuzzy.has(food) ? 0.5 : 0;                                 // misspelled: "brocoli"
+  };
+  return foods
+    .map(food => ({ food, t: tier(food) }))
+    .filter(r => r.t > 0)
+    .sort((a, b) => b.t - a.t || (b.food.useCount || 0) - (a.food.useCount || 0) ||
+      a.food.name.localeCompare(b.food.name, undefined, { sensitivity: 'base' }))
+    .map(r => r.food);
+}

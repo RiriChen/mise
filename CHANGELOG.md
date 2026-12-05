@@ -10,6 +10,9 @@ What changed in each version of Mise, newest first. The version shows in **Setti
 
 Each release is one push, tagged `vX.Y.Z` in git. Some early versions used the wrong number for their kind of change. They're marked below but keep their numbers, because phones name their offline copy after the version.
 
+## 1.12.1 (Dec 5, 2026)
+- Search in the Foods tab finds foods from part of a word: "chick" finds chicken, "yog" finds yogurt, "gr yog fa" finds Greek yogurt (Fage). It searches names and "also called" names, and still works with typos.
+
 ## 1.12.0 (Dec 3, 2026)
 - When something you say matches several versions of the same food (brands like Fage and Chobani, or cooked and dry rice), Mise asks **"Which one?"** once. Tap or say your pick. After that it uses your pick, says which one it logged, and only asks again if you add or delete a version.
 - Picked the wrong one? Tap **"Not Fage?"** under the entry to switch it. The calories are fixed and that becomes your new pick.

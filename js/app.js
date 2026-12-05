@@ -10,7 +10,7 @@ import * as db from './store.js';
 import { startFirebase, signIn, signOut, migrateLocalData, createCloudStore } from './cloud.js';
 import { firebaseConfig } from './firebase-config.js';
 import { parse } from './parser.js';
-import { rankFoods, pickFood, choiceLabels, rememberChoice, answerChoice } from './match.js';
+import { searchFoods, pickFood, choiceLabels, rememberChoice, answerChoice } from './match.js';
 import { searchUSDA } from './usda.js';
 import { Voice, speak, voiceSupported } from './voice.js';
 import { SEED_FOODS, SEED_NUTRIENTS } from './foods-seed.js';
@@ -398,7 +398,7 @@ function renderFoods() {
   $('#foodSort').hidden = !!q;                                     // search results are ranked by match
   for (const r of document.querySelectorAll('#foodSort input')) r.checked = r.value === sort;
   const ingredients = state.foods.filter(f => !f.batch);           // batches live in the Meals tab
-  const foods = q ? rankFoods(q, ingredients).map(r => r.food)
+  const foods = q ? searchFoods(q, ingredients)
     : sort === 'used' ? [...ingredients].sort((a, b) => (b.useCount || 0) - (a.useCount || 0) || byName(a, b))
     : [...ingredients].sort(byName);
   let letter = null;
